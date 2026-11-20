@@ -1,0 +1,22 @@
+# uv
+export PATH="/Users/jeremy.brown/.local/bin:$PATH"
+. "$HOME/.cargo/env"
+
+# Make the OWL-managed ~/.config/mise.toml the global mise config, so its
+# security-gated settings (e.g. paranoid) are honored instead of warned-and-ignored.
+# Must be set before `mise activate` runs in .zshrc.
+export MISE_GLOBAL_CONFIG_FILE="$HOME/.config/mise.toml"
+
+# quarterdeck: its claude wrapper goes ahead of ~/.local/bin in every zsh, so `claude --resume
+# <office session>` starts the office through `qd launch`. ~/.zshrc repeats this for interactive shells.
+export PATH="$HOME/.local/share/quarterdeck/bin:${PATH//$HOME\/.local\/share\/quarterdeck\/bin:/}"
+
+# Machine-wide secret scan for every repo (Jeremy, 20 Nov 2026, d_01M7X23WCHX9444TB7FY9BA9SF; ~/docs/decisions.md): force
+# git's hooks folder to the ggshield hooks folder, which outranks a repo's own core.hooksPath (husky and similar). Its
+# wrapper for each hook name still runs the repo's own hook. The launchd agent dev.runcove.git-hookspath sets the same
+# three variables for GUI apps. Undo: delete this block (and `launchctl unsetenv` the three names).
+if [ -z "${GIT_CONFIG_COUNT:-}" ]; then
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0=core.hooksPath
+  export GIT_CONFIG_VALUE_0="$HOME/Library/Application Support/ggshield/git-hooks"
+fi
