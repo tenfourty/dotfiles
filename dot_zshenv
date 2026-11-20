@@ -14,8 +14,9 @@ export PATH="$HOME/.local/share/quarterdeck/bin:${PATH//$HOME\/.local\/share\/qu
 # Machine-wide secret scan for every repo (Jeremy, 20 Nov 2026, d_01M7X23WCHX9444TB7FY9BA9SF; ~/docs/decisions.md): force
 # git's hooks folder to the ggshield hooks folder, which outranks a repo's own core.hooksPath (husky and similar). Its
 # wrapper for each hook name still runs the repo's own hook. The launchd agent dev.runcove.git-hookspath sets the same
-# three variables for GUI apps. Undo: delete this block (and `launchctl unsetenv` the three names).
-if [ -z "${GIT_CONFIG_COUNT:-}" ]; then
+# three variables for GUI apps. The guard keys on KEY_0: quarterdeck's launcher drops env names containing KEY, which left
+# COUNT and VALUE alone and broke every git command in office sessions (20 Nov 2026). Undo: delete this block (and `launchctl unsetenv` the three names).
+if [ -z "${GIT_CONFIG_KEY_0:-}" ]; then
   export GIT_CONFIG_COUNT=1
   export GIT_CONFIG_KEY_0=core.hooksPath
   export GIT_CONFIG_VALUE_0="$HOME/Library/Application Support/ggshield/git-hooks"
