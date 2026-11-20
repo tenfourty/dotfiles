@@ -11,7 +11,10 @@
 	path = ~/.config/git/work-gg.inc
 	path = ~/.config/git/forge.inc
 [core]
-	hooksPath = {{ .chezmoi.homeDir }}/Library/Application Support/ggshield/git-hooks
+	hooksPath = /usr/local/libexec/ggshield-git-hooks
+[hook "ggscan"]
+	event = pre-push
+	command = /usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan
 {{- else -}}
 [user]
 	name = Jeremy Brown
