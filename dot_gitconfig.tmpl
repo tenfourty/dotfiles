@@ -10,17 +10,27 @@
 [include]
 	path = ~/.config/git/work-gg.inc
 	path = ~/.config/git/forge.inc
-{{- /* Root folder while its scan script exists at render time, else the user folder (never neither). The user folder's own
-pre-push runs the scan, so the config hook is only wired for the root folder. */}}
-{{- if stat "/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan" }}
+{{- /* Root folder while its scan script exists at render time, else the user folder while its pre-push exists (that pre-push
+runs the scan, so the config hook is wired only for the root folder), else the root folder plus a hook that REFUSES every push
+(the command is double-quoted: an unquoted ; starts a git config comment and cut it to a command that exits 0; git appends the
+hook's arguments, which the trailing word absorbs). */}}
+{{- $root := "/usr/local/libexec/ggshield-git-hooks" }}
+{{- $user := print .chezmoi.homeDir "/Library/Application Support/ggshield/git-hooks" }}
+{{- if stat (print $root "/ggshield-prepush-scan") }}
 [core]
-	hooksPath = /usr/local/libexec/ggshield-git-hooks
+	hooksPath = {{ $root }}
 [hook "ggscan"]
 	event = pre-push
-	command = /usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan
+	command = {{ $root }}/ggshield-prepush-scan
+{{- else if stat (print $user "/pre-push") }}
+[core]
+	hooksPath = {{ $user }}
 {{- else }}
 [core]
-	hooksPath = {{ .chezmoi.homeDir }}/Library/Application Support/ggshield/git-hooks
+	hooksPath = {{ $root }}
+[hook "noscanner"]
+	event = pre-push
+	command = "sh -c 'echo \"git: no secret scanner installed (no ggshield hooks folder), push refused\" >&2; exit 1' noscanner"
 {{- end }}
 {{- else -}}
 [user]

@@ -22,24 +22,46 @@ export PATH="$HOME/.local/share/quarterdeck/bin:${PATH//$HOME\/.local\/share\/qu
 # Round 7 (20 Nov 2026, d_01M7X64ATMXTZ9Y2J3C4Z2ABBZ): the hooks folder is root-owned (changed only by the sudo install script in
 # ~/.local/share/ggshield-hooks-src); the scan itself is the git config hook hook.ggscan in ~/.gitconfig. Undo: undo-user.sh there.
 # Fallback (3 Dec 2026): a missing root folder (not installed yet, or removed) must not break every push, so the root folder is used
-# only while its scan script exists, else the user folder (apply-user.sh/undo-user.sh in ~/.local/share/ggshield-hooks-src). Never
-# neither: the user folder's own pre-push scans. The three variables are only ever set together, in the block below.
-_ggh="/usr/local/libexec/ggshield-git-hooks"
-[ -x "$_ggh/ggshield-prepush-scan" ] || _ggh="$HOME/Library/Application Support/ggshield/git-hooks"
+# only while its scan script is executable, else the user folder (apply-user.sh/undo-user.sh in ~/.local/share/ggshield-hooks-src)
+# while its own pre-push is executable. With neither, a config hook (hook.noscanner, pre-push) REFUSES every push: never an
+# unscanned push. A launchd-set value naming either of our two folders is rewritten to the chosen one (never a second entry).
+_ggr="/usr/local/libexec/ggshield-git-hooks"
+_ggu="$HOME/Library/Application Support/ggshield/git-hooks"
+_ggh=$_ggr _ggx=
+if [ ! -x "$_ggr/ggshield-prepush-scan" ]; then
+  _ggh=$_ggu
+  if [ -x "$_ggu/pre-push" ]; then
+    echo "zshenv: root ggshield hooks folder missing, git uses the user folder" >&2
+  else
+    _ggx=1
+    echo "zshenv: no ggshield scanner installed (root and user folders), git pushes are refused" >&2
+  fi
+fi
 _ggn=${GIT_CONFIG_COUNT:-0}
 case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
 _ggi=0 _ggf=
 while [ "$_ggi" -lt "$_ggn" ]; do
   eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
-  if [ "$_ggv" = "$_ggh" ]; then
+  if [ "$_ggv" = "$_ggr" ] || [ "$_ggv" = "$_ggu" ]; then
     if [ -z "$_ggs" ]; then eval "export GIT_CONFIG_KEY_$_ggi=core.hooksPath"; _ggk=core.hooksPath; fi
-    [ "$_ggk" = core.hooksPath ] && _ggf=1
+    if [ "$_ggk" = core.hooksPath ]; then
+      _ggf=1
+      [ "$_ggv" = "$_ggh" ] || eval "export GIT_CONFIG_VALUE_$_ggi=\$_ggh"
+    fi
   fi
   _ggi=$((_ggi + 1))
 done
 if [ -z "$_ggf" ]; then
   eval "export GIT_CONFIG_KEY_$_ggn=core.hooksPath"
   eval "export GIT_CONFIG_VALUE_$_ggn=\$_ggh"
+  _ggn=$((_ggn + 1))
+  export GIT_CONFIG_COUNT=$_ggn
+fi
+if [ -n "$_ggx" ]; then
+  eval "export GIT_CONFIG_KEY_$_ggn=hook.noscanner.event GIT_CONFIG_VALUE_$_ggn=pre-push"
+  _ggn=$((_ggn + 1))
+  eval "export GIT_CONFIG_KEY_$_ggn=hook.noscanner.command"
+  eval "export GIT_CONFIG_VALUE_$_ggn=\"sh -c 'echo \\\"git: no secret scanner installed (no ggshield hooks folder), push refused\\\" >&2; exit 1' noscanner\""
   export GIT_CONFIG_COUNT=$((_ggn + 1))
 fi
-unset _ggh _ggn _ggi _ggf _ggk _ggv _ggs
+unset _ggr _ggu _ggh _ggx _ggn _ggi _ggf _ggk _ggv _ggs
