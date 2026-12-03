@@ -10,11 +10,18 @@
 [include]
 	path = ~/.config/git/work-gg.inc
 	path = ~/.config/git/forge.inc
+{{- /* Root folder while its scan script exists at render time, else the user folder (never neither). The user folder's own
+pre-push runs the scan, so the config hook is only wired for the root folder. */}}
+{{- if stat "/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan" }}
 [core]
 	hooksPath = /usr/local/libexec/ggshield-git-hooks
 [hook "ggscan"]
 	event = pre-push
 	command = /usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan
+{{- else }}
+[core]
+	hooksPath = {{ .chezmoi.homeDir }}/Library/Application Support/ggshield/git-hooks
+{{- end }}
 {{- else -}}
 [user]
 	name = Jeremy Brown

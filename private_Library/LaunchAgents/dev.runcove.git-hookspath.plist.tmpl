@@ -8,7 +8,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>if [ -n "$(/bin/launchctl getenv GIT_CONFIG_COUNT)" ] &amp;&amp; [ "$(/bin/launchctl getenv GIT_CONFIG_KEY_0)" != core.hooksPath ]; then exit 0; fi; /bin/launchctl setenv GIT_CONFIG_COUNT 1; /bin/launchctl setenv GIT_CONFIG_KEY_0 core.hooksPath; /bin/launchctl setenv GIT_CONFIG_VALUE_0 "/usr/local/libexec/ggshield-git-hooks"</string>
+		<string>if [ -n "$(/bin/launchctl getenv GIT_CONFIG_COUNT)" ] &amp;&amp; [ "$(/bin/launchctl getenv GIT_CONFIG_KEY_0)" != core.hooksPath ]; then exit 0; fi; /bin/launchctl setenv GIT_CONFIG_COUNT 1; /bin/launchctl setenv GIT_CONFIG_KEY_0 core.hooksPath; /bin/launchctl setenv GIT_CONFIG_VALUE_0 "{{ if stat "/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan" }}/usr/local/libexec/ggshield-git-hooks{{ else }}{{ .chezmoi.homeDir }}/Library/Application Support/ggshield/git-hooks{{ end }}"</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

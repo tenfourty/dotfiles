@@ -21,7 +21,11 @@ export PATH="$HOME/.local/share/quarterdeck/bin:${PATH//$HOME\/.local\/share\/qu
 # above) whose VALUE_i is our folder is repaired. No subprocess. The hookchain strips only our entry before a repo's own hook runs.
 # Round 7 (20 Nov 2026, d_01M7X64ATMXTZ9Y2J3C4Z2ABBZ): the hooks folder is root-owned (changed only by the sudo install script in
 # ~/.local/share/ggshield-hooks-src); the scan itself is the git config hook hook.ggscan in ~/.gitconfig. Undo: undo-user.sh there.
+# Fallback (3 Dec 2026): a missing root folder (not installed yet, or removed) must not break every push, so the root folder is used
+# only while its scan script exists, else the user folder (apply-user.sh/undo-user.sh in ~/.local/share/ggshield-hooks-src). Never
+# neither: the user folder's own pre-push scans. The three variables are only ever set together, in the block below.
 _ggh="/usr/local/libexec/ggshield-git-hooks"
+[ -x "$_ggh/ggshield-prepush-scan" ] || _ggh="$HOME/Library/Application Support/ggshield/git-hooks"
 _ggn=${GIT_CONFIG_COUNT:-0}
 case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
 _ggi=0 _ggf=
