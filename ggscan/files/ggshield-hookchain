@@ -1,0 +1,31 @@
+#!/bin/sh
+# Generic wrapper: every git hook name in this directory except pre-commit and pre-push (their own files) is a symlink to
+# this file. It runs the repo's own hook of the same name (same arguments, stdin, exit code) or does nothing.
+# See ggshield-hookchain.sh. Decision d_01M7X23WCHX9444TB7FY9BA9SF, 20 Nov 2026.
+_gh_name=${0##*/}
+_gh_lib=${0%/*}
+[ "$_gh_lib" = "$0" ] && _gh_lib=.
+if [ ! -r "$_gh_lib/ggshield-hookchain.sh" ]; then
+    echo "ggshield hookchain: $_gh_lib/ggshield-hookchain.sh is missing, so the $_gh_name hook is refused" >&2
+    exit 1
+fi
+. "$_gh_lib/ggshield-hookchain.sh"
+_gh_find "$_gh_name"
+if [ -n "$_gh_hook" ]; then
+    _gh_unforce
+    exec "$_gh_hook" "$@"
+fi
+case $_gh_name in
+push-to-checkout)
+    # git runs this hook INSTEAD of its own update of the checked-out branch (receive.denyCurrentBranch=updateInstead)
+    # whenever a hook of this name exists, so a wrapper that only exits 0 would leave the worktree stale. With no repo
+    # hook, do what git itself does (receive-pack.c push_to_deploy).
+    git update-index -q --ignore-submodules --refresh || { echo 'Up-to-date check failed' >&2; exit 1; }
+    git diff-files --quiet --ignore-submodules -- || { echo 'Working directory has unstaged changes' >&2; exit 1; }
+    _gh_head=HEAD
+    git rev-parse --verify -q HEAD >/dev/null 2>&1 || _gh_head=$(git hash-object -t tree /dev/null) || exit 1
+    git diff-index --quiet --cached --ignore-submodules "$_gh_head" -- || { echo 'Working directory has staged changes' >&2; exit 1; }
+    git read-tree -u -m "$_gh_head" "$1" || { echo 'Could not update working tree to new HEAD' >&2; exit 1; }
+    ;;
+esac
+exit 0

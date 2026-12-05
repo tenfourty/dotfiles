@@ -1,0 +1,39 @@
+# uv
+export PATH="/Users/jeremy.brown/.local/bin:$PATH"
+. "$HOME/.cargo/env"
+
+# Make the OWL-managed ~/.config/mise.toml the global mise config, so its
+# security-gated settings (e.g. paranoid) are honored instead of warned-and-ignored.
+# Must be set before `mise activate` runs in .zshrc.
+export MISE_GLOBAL_CONFIG_FILE="$HOME/.config/mise.toml"
+
+# quarterdeck: its claude wrapper goes ahead of ~/.local/bin in every zsh, so `claude --resume
+# <office session>` starts the office through `qd launch`. ~/.zshrc repeats this for interactive shells.
+export PATH="$HOME/.local/share/quarterdeck/bin:${PATH//$HOME\/.local\/share\/quarterdeck\/bin:/}"
+
+# Machine-wide secret scan for every repo (Jeremy, 20 Nov 2026, d_01M7X23WCHX9444TB7FY9BA9SF; ~/docs/decisions.md): force
+# git's hooks folder to the ggshield hooks folder, which outranks a repo's own core.hooksPath (husky and similar). Its
+# wrapper for each hook name still runs the repo's own hook. The launchd agent dev.runcove.git-hookspath sets the same
+# three variables for GUI apps. Quarterdeck's launcher drops env names containing KEY, which left
+# COUNT and VALUE alone and broke every git command in office sessions (20 Nov 2026). Undo: delete this block (and `launchctl unsetenv` the three names).
+# Round 6 (security, 20 Nov 2026): the guard checks our exact triple, never "KEY_0 is set": a parent that already has its own
+# GIT_CONFIG_* list keeps it and ours is APPENDED at index COUNT (the last core.hooksPath wins). A scrubbed KEY_i (the launcher case
+# above) whose VALUE_i is our folder is repaired. No subprocess. The hookchain strips only our entry before a repo's own hook runs.
+_ggh="$HOME/Library/Application Support/ggshield/git-hooks"
+_ggn=${GIT_CONFIG_COUNT:-0}
+case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+_ggi=0 _ggf=
+while [ "$_ggi" -lt "$_ggn" ]; do
+  eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
+  if [ "$_ggv" = "$_ggh" ]; then
+    if [ -z "$_ggs" ]; then eval "export GIT_CONFIG_KEY_$_ggi=core.hooksPath"; _ggk=core.hooksPath; fi
+    [ "$_ggk" = core.hooksPath ] && _ggf=1
+  fi
+  _ggi=$((_ggi + 1))
+done
+if [ -z "$_ggf" ]; then
+  eval "export GIT_CONFIG_KEY_$_ggn=core.hooksPath"
+  eval "export GIT_CONFIG_VALUE_$_ggn=\$_ggh"
+  export GIT_CONFIG_COUNT=$((_ggn + 1))
+fi
+unset _ggh _ggn _ggi _ggf _ggk _ggv _ggs

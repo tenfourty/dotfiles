@@ -1,0 +1,64 @@
+#!/bin/sh
+
+# ggshield-hook-version: 4 (round 8: chains; scans only when the config hook did not run)
+#
+# The forced hooks folder's pre-push (core.hooksPath, forced by ~/.zshenv, the launchd agent dev.runcove.git-hookspath and the
+# global ~/.gitconfig). It does NOT scan: the secret scan is ggshield-prepush-scan, run once per push by the git config hook
+# hook.ggscan (event pre-push, in ~/.gitconfig; Jeremy, 20 Nov 2026, d_01M7X64FDKQ1Z28H81ZH9FNB4C). This file only hands the
+# ref lines (stdin) and the arguments, unchanged, to the REPO'S OWN pre-push (husky, lefthook, git-lfs, any), found by
+# ggshield-hookchain.sh, so a repo that sets its own core.hooksPath still runs its hooks when this folder is forced.
+# Git runs the config hook (the scan) first, then this one; a failing scan does not stop this one (measured, git 2.54), so
+# the repo's pre-push may run after a refused scan. GIT_LFS_SKIP_PUSH=1 keeps git-lfs from uploading anything from it (no scan
+# reads LFS content; the scan refuses LFS pointers).
+# Fails closed: a missing library or a failing repo hook fails the push. The pre-round-7 hook (scan + chain in one file) is r6/pre-push
+# in the install source folder and pre-push.bak-r6 in the old user-owned folder.
+
+# Round 8 (21 Nov 2026, security finding 5): the scan is ALSO run from here when git did not run it as the config hook in THIS
+# push. Measured: the hook.ggscan lines in ~/.gitconfig are not seen under GIT_CONFIG_GLOBAL=/dev/null, HOME=/nonexistent or a bare
+# `env -i`; a repo-local hook.ggscan.enabled=false, hook.ggscan.command=<other> or `git -c hook.ggscan.enabled=false` switch them off.
+# This file asks git (git hook list pre-push, git config hook.ggscan.command, in the environment of this very push) whether the config
+# hook that git ran was OUR scan; if not, it runs the scan itself first, so one scan per push either way, never none, never twice.
+# DEVIATION from the 20 Nov ruling "pre-push only chains": it chains, and scans only when the config hook did not. Undo: delete the
+# block marked "round 8 fallback" below (and its rows in ggshield-hookchain-test.sh group 15).
+
+_gh_lib=${0%/*}
+[ "$_gh_lib" = "$0" ] && _gh_lib=.
+if [ ! -r "$_gh_lib/ggshield-hookchain.sh" ]; then
+    echo "ggshield: $_gh_lib/ggshield-hookchain.sh is missing, so the push is refused" >&2
+    exit 1
+fi
+. "$_gh_lib/ggshield-hookchain.sh"
+_gh_find pre-push
+
+_gh_chain() { # the repo's own pre-push, if any; stdin and arguments passed on
+    if [ -n "$_gh_hook" ]; then
+        if ! ( _gh_unforce; GIT_LFS_SKIP_PUSH=1; export GIT_LFS_SKIP_PUSH; exec "$_gh_hook" "$@" ); then
+            echo 'Local pre-push hook failed, please see output above'
+            return 1
+        fi
+    fi
+    return 0
+}
+
+# ---- round 8 fallback: did git run OUR scan as the config hook? (an exactly-listed, enabled hook.ggscan whose command is our scan file)
+_gh_config_scan_ran() {
+    _gh_l=$(git hook list pre-push 2>/dev/null </dev/null) || return 1
+    printf '%s\n' "$_gh_l" | grep -qx 'ggscan' || return 1
+    _gh_c=$(git config --get hook.ggscan.command 2>/dev/null </dev/null) || return 1
+    [ -n "$_gh_c" ] && [ -f "$_gh_c" ] && [ "$_gh_c" -ef "$_gh_dir/ggshield-prepush-scan" ]
+}
+if ! _gh_config_scan_ran; then
+    if [ ! -x "$_gh_dir/ggshield-prepush-scan" ]; then
+        echo "ggshield: $_gh_dir/ggshield-prepush-scan is missing, so the push is refused" >&2
+        exit 1
+    fi
+    echo 'ggshield: the config hook did not run for this push; scanning from the hooks folder'
+    _gh_refs=$(cat; echo x) || exit 1
+    _gh_refs=${_gh_refs%x}
+    printf '%s' "$_gh_refs" | "$_gh_dir/ggshield-prepush-scan" "$@" || exit 1
+    printf '%s' "$_gh_refs" | _gh_chain "$@" || exit 1
+    exit 0
+fi
+# ---- end of the round 8 fallback
+_gh_chain "$@" || exit 1
+exit 0

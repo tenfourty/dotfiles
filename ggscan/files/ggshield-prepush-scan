@@ -1,0 +1,315 @@
+#!/bin/sh
+
+# ggshield-hook-version: 3 (round 7: the SCAN half of the old pre-push; the forced folder's pre-push now only chains)
+# Tested against ggshield 1.56.1 and 1.57.0 (ggshield-oversize.py accepts only 1.57.0 when a file was skipped for size).
+#
+# Machine-wide pre-push SCAN, run from the git config hook hook.ggscan (event pre-push, in ~/.gitconfig, 20 Nov 2026 round 7,
+# d_01M7X64FDKQ1Z28H81ZH9FNB4C): git runs config hooks with no environment at all, so the scan holds for an IDE or GUI tool, `env -i`,
+# or a tool with its own GIT_CONFIG_*. It runs ONCE per push: the forced folder's own pre-push only chains to the repo's pre-push.
+# Git runs the config hook BEFORE the hooks-folder hook and a failing config hook does NOT stop the folder hook (measured, git 2.54), so
+# a refused scan still lets the repo's own pre-push run (git-lfs gets GIT_LFS_SKIP_PUSH=1 there, so it uploads nothing).
+# Replaces ggshield's stock hook so the secret
+# scan covers every branch a push sends. Decision d_01M7K9RJ1YVGSB8PSZPBGZ9ZWT, 17 Nov
+# 2026; recorded in ~/docs/decisions.md. The stock hook is kept beside this file as
+# pre-push.before-2026-11-17 (copy it back over this file to undo).
+#
+# 1. git's ref lines on stdin are read once. (Before round 7 this file also handed them to the repo's own pre-push after a
+#    passing scan; that is now done by the forced folder's pre-push, which only chains.)
+# 2. Each pushed ref then gets `ggshield secret scan commit-range --json` over its new commits:
+#      deleted (local sha all zeros)             nothing to scan
+#      any other ref                             <local sha> ^<sha> for each ref the REMOTE
+#                                                itself lists (git ls-remote of the URL git
+#                                                passes as $2, asked now) whose commit is here.
+#                                                Never the local refs/remotes/*, which go stale:
+#                                                a branch deleted or scrubbed on the server would
+#                                                count as pushed. ls-remote failing refuses.
+#    Before each scan ggshield-precheck.py refuses a range that adds a path that is not valid
+#    UTF-8 (ggshield drops such a path and the judge then reads a clean scan) or a Git LFS pointer
+#    (the LFS content is uploaded by git-lfs, not part of any scan: scanning it was judged a bigger job
+#    than refusing the pointer), or a path in ggshield's built-in ignore list (vendor/, node_modules/, .venv/,
+#    *.sops (1.56.1 only), *.xib ... ggshield always drops these and no config turns that off), or a textconv driver in
+#    the repo's own git config. GIT_NO_REPLACE_OBJECTS is exported for the whole script (round 15, _ggshield_pin_git_env), so local
+#    replace refs cannot change what is scanned but not what is pushed.
+#    ggshield matches the `+++ b/<path>` line of the patch, not the NUL-separated header path, and git C-quotes that line for a path
+#    holding a newline, tab, `"` or backslash: real ggshield (1.56.1, 1.57.0) then raises PatchParseError and exits 0 "no secrets", which the
+#    judge refuses (its "errors" entry and `Error:` line). So such a path is REFUSED, not scanned, whatever its content: `a.xib\nb`,
+#    a clean `a\tb.txt`, a clean `q"b.txt` (checked against the real binary, round 6).
+#    commit-range has no commit cap, but it exits 0 when its scan requests fail or it skips a
+#    file, so each scan runs under runcove's shared judge, ggshield-judge.py (beside this hook:
+#    a pinned copy of cove-ci/scripts/ci/ggshield-judge.py at runcove origin/main
+#    commit 80ad4941a097a5f9c7c14d1e8fc6185df63e06cf (file last changed in b5e1c64c1b92f3cfa0c252410466c9f6e79ce07a;
+#    sha-256 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99); re-copy it when runcove's
+#    changes). The judge passes a scan only when it provably finished: exit, "errors" entries,
+#    JSON, `Error:` stderr lines, failed or skipped chunks, every commit listed. A scan that
+#    skipped a file (too large for ggshield to scan, or any other skip) is REFUSED, by name (security, 24/25 Nov 2026, round 18,
+#    runcove-0cn27.124; the 20 Nov re-scan in pieces is gone). The one way through is a reviewed exception, read by
+#    ggshield-oversize.py from <this folder>.exceptions (installed: /usr/local/libexec/ggshield-git-hooks.exceptions, beside the
+#    root-owned folder, which install.sh and uninstall.sh never touch): one line per file, `<path> <sha-256>`, the repo-relative
+#    path exactly as git holds it (not ./x or x/../x) and the sha-256 of the file's content as committed. The file must be a regular
+#    file, not a symbolic link, owned by the owner of this folder (root when installed), not group- or world-writable; a line of any
+#    other form refuses the push. It is read only when a file was skipped. A commit with more than 3 files skipped for size is refused even with an exception line for each (the scan's report names at most three): the way through is to split the commit so each has at most 3. A commit that deletes a skipped file adds nothing to scan.
+#    Every ggshield call gets --config-path <this directory>/empty.yaml, so a
+#    pushed repo's own .gitguardian.yaml cannot switch the scan off. Undo of round 18: the r17 tree (ggshield-hooks-src.r17) re-scans in pieces.
+# Known limits (20 Nov 2026, not fixed here):
+#  * A repo-local `core.hooksPath` (husky and similar set one) makes git run that directory's hooks and not this one,
+#    unless the environment forces this directory (GIT_CONFIG_COUNT=1, GIT_CONFIG_KEY_0=core.hooksPath,
+#    GIT_CONFIG_VALUE_0=<this dir>, set from ~/.zshenv and a launchd agent since 20 Nov 2026; every hook name here then
+#    chains to the repo's own hook, see ggshield-hookchain.sh). Not covered: a tool that sets its own GIT_CONFIG_COUNT
+#    (replaces ours), a cleared environment, `git -c core.hooksPath=...`, a process started before the variables were set.
+#  * `lefthook install` in a repo with no local hooksPath renames this global pre-push to pre-push.old and writes
+#    lefthook's own in its place (seen 20 Nov 2026), which switches the scan off for every repo on the Mac until the
+#    file is restored from a backup beside it.
+#  * A textconv driver is refused only when it is in the repo's own config (local, worktree or command scope).
+#    ggshield ignores the global and system config, so a driver there changes nothing it reads.
+#  * A file with a NUL byte in its first 8000 bytes (UTF-16 `.env` files, keystores, images) is a real binary:
+#    ggshield never sends it, so it is not scanned. A text file that a `.gitattributes` `-diff` or `binary` line merely
+#    labels binary IS caught: ggshield-precheck.py refuses it.
+#  * The range (one ^<sha> per advertised commit) travels as a command-line argument to the judge, ggshield and the
+#    oversize helper; past about 24,000 advertised commits macOS refuses the exec and the push is refused (fails closed).
+# Fails closed: a malformed ref line, a pushed object that is not a commit, commits that
+# cannot be listed, a missing ggshield, python3, judge or oversize helper, any failed scan, any
+# scan error (an "errors" entry in the JSON, JSON that does not parse, or an error line on
+# ggshield's stderr: `Error: ...`, or with debug on a `[E]`-tagged one), any secret found, or
+# ref lines that cannot be read, a file skipped for size with no reviewed exception, or a malformed exception file refuses the whole push. Every scan unsets GG_MAX_DOC_SIZE and
+# the other variables that make ggshield exit 0 or skip a failure. ggshield does not load the repo's .env
+# (GITGUARDIAN_DONT_LOAD_ENV, as cove's scripts/dev/ggshield.sh), which could set its API host.
+
+# A local refs/replace/* ref (or GIT_REPLACE_REF_BASE) would change what the scan reads, not what git sends, so every
+# git call that picks or reads the scanned commits and the scan itself run under GIT_NO_REPLACE_OBJECTS=1, exported for the whole
+# process by _ggshield_pin_git_env below (round 15). The repo's own pre-push is a separate process (the forced folder's pre-push
+# chains to it) and keeps the environment the push started with.
+
+if ! _ggshield_refs=$(cat); then
+    echo 'ggshield: cannot read the pushed ref lines, so the push is refused' >&2
+    exit 1
+fi
+
+if ! command -v ggshield >/dev/null 2>&1; then
+    echo 'ggshield: not found on PATH, so the push is refused' >&2
+    exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+    echo 'ggshield: python3 not found on PATH, so the push is refused' >&2
+    exit 1
+fi
+
+_ggshield_dir=$(cd "$(dirname "$0")" && pwd) || {
+    echo 'ggshield: cannot find the directory of this hook, so the push is refused' >&2
+    exit 1
+}
+for _f in ggshield-judge.py ggshield-oversize.py ggshield-precheck.py empty.yaml; do
+    if [ ! -f "$_ggshield_dir/$_f" ]; then
+        echo "ggshield: $_ggshield_dir/$_f is missing, so the push is refused" >&2
+        exit 1
+    fi
+done
+# Round 15 (security round 7 point 4): every git call from here on, and every process the scan starts (the precheck, the judge, ggshield's own
+# `git show`, the oversize helper), runs under the pin set of runcove's cove-ci/scripts/ggshield-scan.sh pin_git_env (landed in runcove #2071,
+# 88789921bb1f), so a repository's own config or the caller's environment cannot change what git shows of a commit:
+#  - unset: GIT_CONFIG, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT and every GIT_CONFIG_KEY_n/VALUE_n, GG_GIT_CONFIG, GIT_EXTERNAL_DIFF,
+#    GIT_SHALLOW_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES. GIT_DIR and GIT_COMMON_DIR are KEPT (round 16; round 15 unset them
+#    and was wrong): git hands a hook the GIT_DIR of the repository the push reads from (a linked worktree's, `git --git-dir=R push` from another
+#    directory), and the hook's working directory is not always inside that repository, so rediscovering from it can read a different one
+#    (a shallow decoy) than the push sends from. A caller's own GIT_DIR in a real push is that same repository;
+#  - GIT_ATTR_NOSYSTEM=1, GIT_ATTR_SOURCE = the empty tree of this repository's own object format (the checkout's .gitattributes does not apply;
+#    git 2.40 and later; computed with git hash-object, so a SHA-256 repository gets its own id, and the push is refused if that fails), GIT_NO_REPLACE_OBJECTS=1,
+#    GIT_GRAFT_FILE=/dev/null/none (grafts apply even under GIT_NO_REPLACE_OBJECTS), GIT_LITERAL_PATHSPECS=1;
+#    A SHA-256 repository gets its own empty tree here, but the pinned judge (ggshield-judge.py :472/:677/:769) still asks git for the SHA-1 one and so refuses every push that carries a commit from such a repository (runcove-t5el9);
+#  - twenty command-scope settings, which outrank the repo's own: color.ui and color.diff = never (the round 6 fix: colour leaves no NUL-diff
+#    in ggshield's patch), diff.noprefix, diff.mnemonicPrefix, diff.srcPrefix, diff.dstPrefix, diff.relative, core.hooksPath=/dev/null,
+#    core.attributesFile=/dev/null, core.bigFileThreshold, log.showRoot=true, diff.renames=false, format.pretty=medium, log.showSignature=false,
+#    core.trustctime=true, core.checkStat=default, core.fsmonitor=false, core.commitGraph=false, i18n.logOutputEncoding=UTF-8, core.useReplaceRefs=false;
+#  - a diff.external anywhere in the config refuses the push (checked per scanned range below): git has no value of it that means none.
+# Also (round 16): the URL git hands this hook as $2 must be the URL `git ls-remote` would ask (see the ls-remote block below).
+# Adapted for the Mac flow: GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM are left alone (they only choose which files are read; the
+# diff.external check reads through the same files), and the pin also covers `git ls-remote` (a `git -c` setting of the caller, such as a proxy,
+# no longer reaches it: that fails closed, the push is refused). GIT_INDEX_FILE, GIT_WORK_TREE etc. are not touched, as in the landed file.
+_ggshield_pin_git_env() {
+    unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GG_GIT_CONFIG GIT_EXTERNAL_DIFF GIT_SHALLOW_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    for _v in $(env | grep -oE '^GIT_CONFIG_(KEY|VALUE)_[0-9]+='); do unset "${_v%=}"; done
+    unset _v GIT_ATTR_SOURCE
+    # the empty tree of THIS repository's object format (SHA-1 4b825dc6..., SHA-256 6ef19b41...), asked of git itself in the repository the hook runs in
+    _ggshield_empty_tree=$(git hash-object -t tree --stdin </dev/null 2>/dev/null) || _ggshield_empty_tree=
+    case ${#_ggshield_empty_tree}:$_ggshield_empty_tree in
+        40:* | 64:*) ;;
+        *) _ggshield_empty_tree= ;;
+    esac
+    case $_ggshield_empty_tree in
+        '' | *[!0-9a-f]*)
+            echo 'ggshield: cannot work out the empty tree of this repository, so the push is refused' >&2
+            exit 1
+            ;;
+    esac
+    GIT_ATTR_NOSYSTEM=1 GIT_ATTR_SOURCE=$_ggshield_empty_tree GIT_NO_REPLACE_OBJECTS=1 GIT_LITERAL_PATHSPECS=1 GIT_GRAFT_FILE=/dev/null/none
+    GIT_CONFIG_COUNT=20
+    GIT_CONFIG_KEY_0=color.ui GIT_CONFIG_VALUE_0=never GIT_CONFIG_KEY_1=color.diff GIT_CONFIG_VALUE_1=never
+    GIT_CONFIG_KEY_2=diff.noprefix GIT_CONFIG_VALUE_2=false GIT_CONFIG_KEY_3=diff.mnemonicPrefix GIT_CONFIG_VALUE_3=false
+    GIT_CONFIG_KEY_4=diff.srcPrefix GIT_CONFIG_VALUE_4=a/ GIT_CONFIG_KEY_5=diff.dstPrefix GIT_CONFIG_VALUE_5=b/
+    GIT_CONFIG_KEY_6=diff.relative GIT_CONFIG_VALUE_6=false GIT_CONFIG_KEY_7=core.hooksPath GIT_CONFIG_VALUE_7=/dev/null
+    GIT_CONFIG_KEY_8=core.attributesFile GIT_CONFIG_VALUE_8=/dev/null GIT_CONFIG_KEY_9=core.bigFileThreshold GIT_CONFIG_VALUE_9=512m
+    GIT_CONFIG_KEY_10=log.showRoot GIT_CONFIG_VALUE_10=true
+    GIT_CONFIG_KEY_11=diff.renames GIT_CONFIG_VALUE_11=false GIT_CONFIG_KEY_12=format.pretty GIT_CONFIG_VALUE_12=medium
+    GIT_CONFIG_KEY_13=log.showSignature GIT_CONFIG_VALUE_13=false
+    GIT_CONFIG_KEY_14=core.trustctime GIT_CONFIG_VALUE_14=true GIT_CONFIG_KEY_15=core.checkStat GIT_CONFIG_VALUE_15=default
+    GIT_CONFIG_KEY_16=core.fsmonitor GIT_CONFIG_VALUE_16=false GIT_CONFIG_KEY_17=core.commitGraph GIT_CONFIG_VALUE_17=false
+    GIT_CONFIG_KEY_18=i18n.logOutputEncoding GIT_CONFIG_VALUE_18=UTF-8
+    GIT_CONFIG_KEY_19=core.useReplaceRefs GIT_CONFIG_VALUE_19=false
+    export GIT_ATTR_NOSYSTEM GIT_ATTR_SOURCE GIT_NO_REPLACE_OBJECTS GIT_LITERAL_PATHSPECS GIT_GRAFT_FILE GIT_CONFIG_COUNT
+    export GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2 GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3
+    export GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4 GIT_CONFIG_KEY_5 GIT_CONFIG_VALUE_5 GIT_CONFIG_KEY_6 GIT_CONFIG_VALUE_6 GIT_CONFIG_KEY_7 GIT_CONFIG_VALUE_7
+    export GIT_CONFIG_KEY_8 GIT_CONFIG_VALUE_8 GIT_CONFIG_KEY_9 GIT_CONFIG_VALUE_9 GIT_CONFIG_KEY_10 GIT_CONFIG_VALUE_10 GIT_CONFIG_KEY_11 GIT_CONFIG_VALUE_11
+    export GIT_CONFIG_KEY_12 GIT_CONFIG_VALUE_12 GIT_CONFIG_KEY_13 GIT_CONFIG_VALUE_13 GIT_CONFIG_KEY_14 GIT_CONFIG_VALUE_14 GIT_CONFIG_KEY_15 GIT_CONFIG_VALUE_15
+    export GIT_CONFIG_KEY_16 GIT_CONFIG_VALUE_16 GIT_CONFIG_KEY_17 GIT_CONFIG_VALUE_17 GIT_CONFIG_KEY_18 GIT_CONFIG_VALUE_18 GIT_CONFIG_KEY_19 GIT_CONFIG_VALUE_19
+}
+_ggshield_pin_git_env
+
+# The pin above is process-wide (round 15, not limited to _ggshield_scan's subshell). The repo's own pre-push is a separate process (the forced
+# folder's pre-push runs it after this scan), so it keeps the environment the push started with.
+
+# The commits the remote already has are the ones its own ref list reaches, asked now (git ls-remote of the
+# URL git hands this hook as $2), never the local refs/remotes/*: those go stale, and a branch deleted or scrubbed
+# on the server would count as pushed. Only commits present here can be excluded. A failed ls-remote refuses; no
+# URL given (git always gives one) excludes nothing, so the whole history is scanned (more, never less).
+_ggshield_not_remotes=
+if [ -n "${2:-}" ]; then
+    # Round 16: git hands this hook the URL the push goes to, after its own rewriting (url.<base>.pushInsteadOf, or insteadOf). `git ls-remote "$2"`
+    # would rewrite it AGAIN with url.<base>.insteadOf, so a repo's config can send the push to one place and this listing to a decoy that already
+    # holds the tip. So the URL must be unchanged by that rewriting (`git ls-remote --get-url` expands it without talking to the remote); any
+    # difference, or a failure, refuses. Under the pin this reads the same config files as the push (the pin never touches GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM,
+    # and a `git -c url...` of the caller is already in $2 when it matters).
+    if ! _ggshield_url=$(git ls-remote --get-url -- "$2" </dev/null 2>/dev/null) || [ "$_ggshield_url" != "$2" ]; then
+        echo "ggshield: the URL of this push ($2) is rewritten by a url.<base>.insteadOf setting (or cannot be checked), so the remote listing could ask another repository than the push goes to; the push is refused" >&2
+        exit 1
+    fi
+    # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).
+if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 python3 -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git ls-remote --refs -- "$2" </dev/null); then
+        echo "ggshield: cannot list the refs of the remote ($2), so the push is refused" >&2
+        exit 1
+    fi
+    if ! _ggshield_have=$(printf '%s\n' "$_ggshield_ls" | awk 'NF >= 2 && $1 ~ /^[0-9a-f]+$/ { print $1 "^{commit}" }' |
+        GIT_NO_REPLACE_OBJECTS=1 git cat-file --batch-check='%(objectname)'); then
+        echo 'ggshield: cannot check which remote commits are here, so the push is refused' >&2
+        exit 1
+    fi
+    # one ^<sha> per distinct commit present here ("... missing" lines have spaces and are dropped)
+    _ggshield_not_remotes=$(printf '%s\n' "$_ggshield_have" | awk '/^[0-9a-f]+$/ && !seen[$0]++ { printf "%s^%s", sep, $0; sep = " " }')
+fi
+_ggshield_status=0
+_ggshield_loop_ran=
+
+_ggshield_is_sha() {
+    case $1 in '' | *[!0-9a-f]*) return 1 ;; esac
+    [ ${#1} -eq 40 ] || [ ${#1} -eq 64 ]
+}
+_ggshield_is_zero() {
+    case $1 in *[!0]*) return 1 ;; esac
+    return 0
+}
+
+# Scans one range (one rev-list argument string, as in _range) under the judge. The judge's word on
+# stdout and its exit status together are the verdict: clean (0) passes; skipped (2) is a scan whose only
+# problem was a skipped file, which the oversize helper refuses unless a reviewed exception names it; anything else, including an interpreter
+# that could not run, refuses. The judge's stderr (its reasons, a found secret as commit, file and
+# detector, never the matched value) is shown as is.
+_ggshield_err=$(mktemp) || {
+    echo 'ggshield: cannot make a temp file, so the push is refused' >&2
+    exit 1
+}
+trap 'rm -f "$_ggshield_err"' EXIT
+trap 'exit 1' HUP INT TERM
+_ggshield_scan() (
+    # Unset for the scan only: these make ggshield exit 0 or skip a failure (EXIT_ZERO, FAIL_ON_SERVER_ERROR), load
+    # another .env (DOTENV_PATH), or lower the size over which it skips a file (GG_MAX_DOC_SIZE). The judge drops them
+    # too. Also an inherited key or API host (it would send the pushed diffs under another account or to another host;
+    # the instance below is pinned) and GG_GIT_CONFIG: the scan uses the login ggshield keeps for the pinned instance.
+    unset GITGUARDIAN_EXIT_ZERO GITGUARDIAN_FAIL_ON_SERVER_ERROR GITGUARDIAN_DOTENV_PATH GG_MAX_DOC_SIZE
+    unset GITGUARDIAN_API_KEY GITGUARDIAN_API_URL GG_GIT_CONFIG
+    # Colour (round 6), GIT_NO_REPLACE_OBJECTS and the other git pins are set by _ggshield_pin_git_env above (round 15).
+    # ggshield does not load the repo's .env, which could set its API host.
+    GITGUARDIAN_DONT_LOAD_ENV=1
+    export GITGUARDIAN_DONT_LOAD_ENV
+    # Pinned so a repo's own .gitguardian.yaml `instance:` cannot send the key and the pushed diffs to another host
+    # (security, 17 Nov 2026). This is the only instance ggshield is logged in to on this Mac.
+    GITGUARDIAN_INSTANCE=https://dashboard.gitguardian.com
+    export GITGUARDIAN_INSTANCE
+    _verdict=$(python3 -I "$_ggshield_dir/ggshield-judge.py" --label ggshield "$1" -- ggshield --config-path "$_ggshield_dir/empty.yaml" 2>"$_ggshield_err" </dev/null)
+    _rc=$?
+    cat "$_ggshield_err" >&2
+    case "$_rc:$_verdict" in
+        0:clean)
+            echo 'ggshield: no secrets found'
+            return 0
+            ;;
+        2:skipped)
+            # Only a skipped file: ggshield-oversize.py refuses it unless a reviewed exception names it; its exit is the verdict.
+            python3 -I "$_ggshield_dir/ggshield-oversize.py" "$_ggshield_err" "$1" </dev/null
+            return
+            ;;
+    esac
+    echo "ggshield: the scan did not pass ($_rc, ${_verdict:-no verdict}), so the push is refused" >&2
+    return 1
+)
+
+while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
+    _ggshield_loop_ran=1
+    [ -n "$_l_ref" ] || continue
+    if [ -z "$_r_ref" ] || [ -n "$_extra" ] || ! _ggshield_is_sha "$_l_sha" || ! _ggshield_is_sha "$_r_sha"; then
+        echo "ggshield: cannot read the pushed ref line for $_l_ref, so the push is refused" >&2
+        _ggshield_status=1
+        continue
+    fi
+    if _ggshield_is_zero "$_l_sha"; then
+        echo "ggshield: $_r_ref is deleted, nothing to scan"
+        continue
+    fi
+    if ! GIT_NO_REPLACE_OBJECTS=1 git cat-file -e "$_l_sha^{commit}" </dev/null 2>/dev/null; then
+        echo "ggshield: $_l_ref ($_l_sha) is not a commit, so the push is refused" >&2
+        _ggshield_status=1
+        continue
+    fi
+    if [ -n "$_ggshield_not_remotes" ]; then
+        _range="$_l_sha $_ggshield_not_remotes"
+    else
+        _range=$_l_sha
+    fi
+    # $_range is unquoted on purpose: it is one rev-list word or more, none with spaces.
+    # shellcheck disable=SC2086
+    if ! _count=$(GIT_NO_REPLACE_OBJECTS=1 git rev-list --count $_range -- </dev/null); then
+        echo "ggshield: cannot list the commits of $_l_ref, so the push is refused" >&2
+        _ggshield_status=1
+        continue
+    fi
+    if [ "$_count" -eq 0 ]; then
+        echo "ggshield: $_l_ref -> $_r_ref adds no commit the remote lacks, nothing to scan"
+        continue
+    fi
+    echo "ggshield: scanning $_count commit(s) of $_l_ref -> $_r_ref"
+    # a configured diff.external replaces git's diff with whatever the command prints, an empty diff included (landed ggshield-scan.sh run_ggshield)
+    git config --get-all diff.external </dev/null >/dev/null 2>&1; _rc=$?
+    if [ "$_rc" -ne 1 ]; then
+        echo "ggshield: diff.external is set in the git config (the repo's, the user's or the system's): an external diff can hide a change from the scan, so the push is refused; unset diff.external" >&2
+        _ggshield_status=1
+        continue
+    fi
+    if ! python3 -I "$_ggshield_dir/ggshield-precheck.py" "$_range" </dev/null; then
+        _ggshield_status=1
+        continue
+    fi
+    # </dev/null: a scan must not eat the ref lines after this one.
+    _ggshield_scan "$_range" </dev/null || _ggshield_status=1
+done <<EOF
+$_ggshield_refs
+EOF
+
+# A here-document the shell could not create (no writable temp dir) skips the loop.
+if [ -n "$_ggshield_refs" ] && [ -z "$_ggshield_loop_ran" ]; then
+    echo 'ggshield: the pushed ref lines were not read, so the push is refused' >&2
+    _ggshield_status=1
+fi
+
+if [ "$_ggshield_status" -ne 0 ]; then
+    echo 'ggshield: the push is refused, please see output above' >&2
+    exit "$_ggshield_status"
+fi
+
+exit 0
