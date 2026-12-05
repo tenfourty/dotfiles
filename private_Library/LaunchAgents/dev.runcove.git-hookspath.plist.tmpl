@@ -8,7 +8,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>if [ -n "$(/bin/launchctl getenv GIT_CONFIG_COUNT)" ] &amp;&amp; [ "$(/bin/launchctl getenv GIT_CONFIG_KEY_0)" != core.hooksPath ]; then exit 0; fi; /bin/launchctl setenv GIT_CONFIG_COUNT 1; /bin/launchctl setenv GIT_CONFIG_KEY_0 core.hooksPath; /bin/launchctl setenv GIT_CONFIG_VALUE_0 "{{ if stat "/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan" }}/usr/local/libexec/ggshield-git-hooks{{ else if stat (print .chezmoi.homeDir "/Library/Application Support/ggshield/git-hooks/pre-push") }}{{ .chezmoi.homeDir }}/Library/Application Support/ggshield/git-hooks{{ else }}/usr/local/libexec/ggshield-git-hooks{{ end }}"</string>
+		<string>{{- $scan := "/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan" -}}if [ -n "$(/bin/launchctl getenv GIT_CONFIG_COUNT)" ] &amp;&amp; [ "$(/bin/launchctl getenv GIT_CONFIG_KEY_0)" != core.hooksPath ]; then exit 0; fi; /bin/launchctl setenv GIT_CONFIG_COUNT {{ if stat $scan }}2{{ else }}1{{ end }}; /bin/launchctl setenv GIT_CONFIG_KEY_0 core.hooksPath; /bin/launchctl setenv GIT_CONFIG_VALUE_0 "{{ if stat $scan }}/usr/local/libexec/ggshield-git-hooks{{ else if stat (print .chezmoi.homeDir "/Library/Application Support/ggshield/git-hooks/pre-push") }}{{ .chezmoi.homeDir }}/Library/Application Support/ggshield/git-hooks{{ else }}/usr/local/libexec/ggshield-git-hooks{{ end }}"{{ if stat $scan }}; /bin/launchctl setenv GIT_CONFIG_KEY_1 hook.ggscan.command; /bin/launchctl setenv GIT_CONFIG_VALUE_1 "{{ $scan }}"{{ else }}; /bin/launchctl unsetenv GIT_CONFIG_KEY_1; /bin/launchctl unsetenv GIT_CONFIG_VALUE_1{{ end }}</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
