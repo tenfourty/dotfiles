@@ -20,7 +20,7 @@
 #       3   LIMIT (named): git -c core.hooksPath=<empty dir> -c hook.ggscan.enabled=false push = 0 scans, same class as --no-verify
 V=${1:?r8, r9, r10, r10snap, r11snap, r12snap, mut48, mut210, mutE or mutboot}
 SRC=$(cd "$(dirname "$0")" && pwd -P)
-W=${2:-/private/tmp/qd-scratch/prepush-r13/run/t-$V}
+W=${2:-${TMPDIR:-/tmp}/ggscan-r10/t-$V}
 case $V in
 r8) TREE=$(cd "$SRC/../ggshield-hooks-src.r8" && pwd -P) ;;
 r9) TREE=$(cd "$SRC/../ggshield-hooks-src.r9" && pwd -P) ;;
@@ -55,7 +55,7 @@ esac
 pass=0; fail=0
 ok() { pass=$((pass+1)); echo "PASS $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-OLDHOME=${INPUTS:-/tmp/qd-scratch/ggscan/inputs-r6}   # the path the plist.orig was built with (fixtures-r6/make-inputs.sh)
+OLDHOME=${INPUTS:-${TMPDIR:-/tmp}/ggscan-inputs-r6}   # the path the plist.orig was built with (fixtures-r6/make-inputs.sh)
 [ -f "$OLDHOME/zshenv.orig" ] || sh "$SRC/fixtures-r6/make-inputs.sh" "$OLDHOME" || { echo "cannot build the fake home inputs in $OLDHOME" >&2; exit 2; }
 mkhome() { H=$W/$1; mkdir -p "$H/Library/LaunchAgents" "$H/Library/Application Support/ggshield"
     cp -p "$OLDHOME/zshenv.orig" "$H/.zshenv"; sed "s|$OLDHOME/fakehome|$H|g" "$OLDHOME/plist.orig" > "$H/Library/LaunchAgents/dev.runcove.git-hookspath.plist"; cp -p "$OLDHOME/gitconfig.orig" "$H/.gitconfig"; }
@@ -150,7 +150,7 @@ push10() { # GIT SYSFILE : returns scans in $got10
 }
 if want A1 || want A2 || want A3 || want C || want B; then stub; fi
 if want A1; then   # A: apply-user writes the hook into the Homebrew git's own system config (a scratch file via GIT_CONFIG_SYSTEM) and the no-HOME check finds it
-mkhome hA1; sysgc_row_setup A1; PFX=/private/tmp/qd-scratch/none/ggshield-git-hooks
+mkhome hA1; sysgc_row_setup A1; PFX=$W/none/ggshield-git-hooks
 sh "$TREE/apply-user.sh" --prefix "$STUB5" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A1.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
 # the scan command in the config is the stub dir's prefix path; make it a real scan: point --prefix at a dir whose ggshield-prepush-scan is the real one

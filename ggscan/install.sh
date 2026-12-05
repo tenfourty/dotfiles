@@ -91,7 +91,7 @@ l ggshield-hookchain push-to-checkout
 l ggshield-hookchain reference-transaction
 l ggshield-hookchain sendemail-validate
 l ggshield-hookchain update
-a ffa40656f9aef295b29b5fd8390229b04927968b4aa9984a4b65b54c85c06165 apply-user.sh
+a 4fdd06f1efa49afb1faf408becd2bcbd7ff5ce0412ed8e40f1aec2a9c6f2a4f7 apply-user.sh
 # MANIFEST-END
 MANIFEST_EOF
 }

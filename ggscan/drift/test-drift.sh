@@ -1,5 +1,5 @@
 #!/bin/sh
-# test-drift.sh -- no root, no launchd, no network: the drift check against scratch copies (--test) under /tmp/qd-scratch/ggscan/t.
+# test-drift.sh -- no root, no launchd, no network: the drift check against scratch copies (--test) under ${DRIFT_T:-$TMPDIR/ggscan-drift-t}.
 #   sh test-drift.sh                      against ./ggshield-hooks-drift.sh
 #   DRIFT_SCRIPT=/path/old.sh sh test-drift.sh   against another copy (used to show which rows fail before a fix)
 # The harness gives a script BOTH the old interface (GGDRIFT_TEST=1 and GGDRIFT_LAUNCHD_*) and the current one (--test, GGDRIFT_L_*), so an
@@ -9,7 +9,7 @@ SCRIPT=${DRIFT_SCRIPT:-$SRC/files/ggshield-hooks-drift.sh}   # round 3: the scri
 # Safety: a script that ignores --test would run for real (and post to Slack). Only a script that knows the flag, or one explicitly
 # marked as the old environment-mode interface (DRIFT_ENVMODE=1: the harness then sets GGDRIFT_TEST=1 and every path), may be tested.
 if [ -n "${DRIFT_SCRIPT:-}" ] && ! grep -q -- '--test' "$SCRIPT" && [ "${DRIFT_ENVMODE:-}" != 1 ]; then echo "refusing: $SCRIPT does not know --test (set DRIFT_ENVMODE=1 for the old interface)"; exit 2; fi
-T=${DRIFT_T:-/tmp/qd-scratch/ggscan/r3/t}; ok=0; bad=0
+T=${DRIFT_T:-${TMPDIR:-/tmp}/ggscan-drift-t}; ok=0; bad=0
 chk() { if [ "$1" = "$2" ]; then ok=$((ok+1)); echo "PASS $3"; else bad=$((bad+1)); echo "FAIL $3 (got $1, want $2)"; fi; }
 fresh() { # $T/root (a copy of the pin), $T/home, $T/state, a qd stub that logs its arguments, a second git with its own system config
     chmod -RN "$T" 2>/dev/null
@@ -121,7 +121,7 @@ cp "$SRC/files/ggshield-hookchain.sh" "$T/root/ggshield-hookchain.sh"; chmod 644
 rc=$(run); chk "$rc" 0 "restored: clean"; chk "$(posts)" 3 "restored: one all-clear"
 run >/dev/null; chk "$(posts)" 3 "clean again: no repeat"
 # ---- make-pin.sh refuses a manifest whose links do not point at a bare f-entry name
-P=/tmp/qd-scratch/ggscan/pin; H64=$(printf 'x' | shasum -a 256 | cut -d' ' -f1)
+P=${DRIFT_P:-${TMPDIR:-/tmp}/ggscan-drift-pin}; H64=$(printf 'x' | shasum -a 256 | cut -d' ' -f1)
 pin() { # NAME, manifest lines (printf format), expected rc
     rm -rf "$P"; mkdir -p "$P"; { echo "# MANIFEST-BEGIN"; printf "$2"; echo "# MANIFEST-END"; } > "$P/install.sh"
     (cd / && /usr/bin/timeout 30 sh "$HERE/make-pin.sh" "$P/install.sh" "$P/out" </dev/null >/dev/null 2>&1); rc=$?
