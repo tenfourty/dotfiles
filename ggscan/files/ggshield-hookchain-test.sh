@@ -286,11 +286,11 @@ if [ "$rc" -ne 0 ]; then ok "14 scrubbed KEY_0: git refuses the push (rc $rc)"; 
 eq "14 scrubbed KEY_0: secret not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"
 if [ -n "${ZSHENV_GUARD:-}" ] && [ -f "$ZSHENV_GUARD" ]; then
     cp "$ZSHENV_GUARD" "$RZ/.zshenv"
-    : > "$SCANLOG"; env -i PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
+    : > "$SCANLOG"; env -i GGSHIELD_TOOL_DIRS="$GGSHIELD_TOOL_DIRS" PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK" zsh -c 'cd "$1" && git push -q origin main </dev/null 2>&1' _ "$W"; rc=$?
     eq "14 scrubbed KEY_0 + zshenv guard: secret push refused rc" 1 $rc; eq "14 scrubbed KEY_0 + zshenv guard: not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"; eq "14 scrubbed KEY_0 + zshenv guard: scanned exactly once" 1 "$(nscans)"
     ( unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; git reset -q --hard HEAD~1; cm clean c.txt )
-    : > "$SCANLOG"; env -i PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
+    : > "$SCANLOG"; env -i GGSHIELD_TOOL_DIRS="$GGSHIELD_TOOL_DIRS" PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK" zsh -c 'cd "$1" && git push -q origin main </dev/null 2>&1' _ "$W"; rc=$?
     eq "14 scrubbed KEY_0 + zshenv guard: clean push rc" 0 $rc; eq "14 scrubbed KEY_0 + zshenv guard: clean push landed" yes "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"; eq "14 scrubbed KEY_0 + zshenv guard: clean push scanned exactly once" 1 "$(nscans)"
 else
