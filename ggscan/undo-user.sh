@@ -113,14 +113,14 @@ for g in $SYSGITS; do
         sf=$(dirname "$(dirname "$g")")/etc/gitconfig
         [ -e "$sf" ] || continue
         # Round 12 (measured): git exits 1 ("key not found", plus a warning) for a file it cannot open, so rc alone cannot tell "gone" from "unreadable"
-        gerr=; if [ -r "$sf" ]; then gerr=$(LC_ALL=C env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL git config --file "$sf" --get hook.ggscan.command 2>&1 >/dev/null); rc=$?; else rc=99; fi
+        gerr=; if [ -r "$sf" ]; then gerr=$(LC_ALL=C env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL git config --file "$sf" --get-regexp '^hook[.]ggscan[.](command|event)$' 2>&1 >/dev/null); rc=$?; else rc=99; fi
         case $gerr in *"unable to access"*) rc=99 ;; esac
         if [ "$rc" -eq 1 ]; then :
         elif [ "$rc" -ne 0 ]; then
             echo "undo-user.sh: $g is missing and its system config $sf could not be read (check rc $rc; 99 = not readable by you, other = git failed on a broken file?). It may still hold hook.ggscan, so this is refused; fix the file or remove the section by hand: git config --file $sf --remove-section hook.ggscan" >&2
             SYSFAIL=1
         else
-            echo "undo-user.sh: $g is missing but its system config $sf still holds hook.ggscan (check rc $rc); a git reinstalled there would fail every push. Remove the section by hand: git config --file $sf --remove-section hook.ggscan" >&2
+            echo "undo-user.sh: $g is missing but its system config $sf still holds hook.ggscan.command or hook.ggscan.event (check rc $rc); a git reinstalled there would fail every push. Remove the section by hand: git config --file $sf --remove-section hook.ggscan" >&2
             SYSFAIL=1
         fi
     fi
