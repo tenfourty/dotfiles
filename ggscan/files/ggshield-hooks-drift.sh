@@ -1,0 +1,522 @@
+#!/bin/sh
+# ggshield-hooks-drift.sh -- hourly check that the Mac's machine-wide git hooks are still the ones install.sh put in place.
+# EMBARGOED (runcove-0cn27.256, item 3): no detail on public surfaces. Detector only: it changes nothing but its own state files.
+#
+# Checks (every difference is one finding; any finding = drift):
+#   1. ROOT (/usr/local/libexec/ggshield-git-hooks) holds exactly the manifest's entries: each regular file's sha-256 (the found sha is
+#      in the finding, so a second, different change alerts again), its exec bit (0755 / 0644 exactly), each symlink's target; no missing,
+#      no extra entry, no name with a slash. The manifest is install.sh's embedded one ("f SHA x|- NAME", "l TARGET NAME"; "a" ignored),
+#      copied by make-pin.sh into pinned-manifest beside this script.
+#   2. ROOT, its files and every parent up to / are real, root-owned (files root:wheel), not group- or other-writable, with no ACL entry
+#      (`ls -lde` prints any ACL line, also on a file that has extended attributes).
+#   3. the forced git config really gives core.hooksPath = ROOT and hook.ggscan.command = ROOT/ggshield-prepush-scan (round 8, 5 Dec 2026,
+#      d_01M92AS0AS5SMWCFEEJTW0ZC3K: the command is forced, not set in a file): launchd's GIT_CONFIG_COUNT must be exactly 5, every KEY_i/VALUE_i
+#      below it is read (key names compared case-insensitively, as git does) and they are exactly these five keys, once each (round 2, 5 Dec 2026,
+#      security's blocker: besides core.hooksPath and hook.ggscan.command also hook.ggscan.event=pre-push, hook.ggscan.enabled=true and
+#      hook.pre-push.enabled=true, so no file, a repo's .git/config included, can switch the scan off), and git itself
+#      (env -i, global and system config off) must answer ROOT, the scan path, pre-push, true and true;
+#      launchd must set none of GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG_NOSYSTEM, XDG_CONFIG_HOME, and no HOME
+#      other than the user's; and a zsh started with nothing but HOME and PATH, after reading /etc/zshenv and ~/.zshenv, must (a) answer ROOT,
+#      (b) have exactly GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0/1 and GIT_CONFIG_VALUE_0/1 as GIT_* variables, no XDG_* variable and the same HOME, and
+#      (c) show exactly five command-scope git keys, core.hooksPath, hook.ggscan.command, .event, .enabled and hook.pre-push.enabled (so a third forced key, GIT_CONFIG_PARAMETERS or GIT_CONFIG_GLOBAL turning
+#      ggscan off is a finding; `git hook list` cannot be trusted for that: it still lists a hook disabled through -c or GIT_CONFIG_*).
+#      The plist must name ROOT, set COUNT 5 and name KEY_1..KEY_4 with their values (command with ROOT/ggshield-prepush-scan, event pre-push, true, true). The forced values are handed to git through a 0600 file that sh sources, not on an argv (ps shows argv).
+#   4. EACH of /usr/bin/git, /opt/homebrew/bin/git, /usr/local/bin/git that exists (on this Mac the first two: Apple Git 2.54.0 and Homebrew
+#      git 2.56.0; both print `disabled<TAB>ggscan` from `git hook list` for a disabled hook, which is not the line `ggscan` this check
+#      requires), with a clean environment (env -i HOME=...) and `include.path` / `includeIf` followed: the effective core.hooksPath is ROOT,
+#      `git hook list pre-push` has the line `ggscan` (so not "disabled\tggscan"), hook.ggscan.enabled is not false, and hook.ggscan.command
+#      is exactly ROOT/ggshield-prepush-scan, read with launchd's forced entries in the environment (round 8: git is run with env -i HOME=...
+#      plus the forced COUNT/KEY/VALUE, since no file the user owns may hold the command any more): `git config --show-origin --get-all` must show it
+#      exactly ONCE with origin `command line:`; and, in a scratch repository whose own .git/config holds hostile values (hook.ggscan.enabled=false,
+#      an empty hook.ggscan.event=, hook.pre-push.enabled=false, a different command), the forced entries must still win (git config --get answers the forced
+#      value for each of the four keys and `git hook list pre-push` lists plain `ggscan`: a finding if not); EACH value is compared (any other value is a finding); a copy in a file that is not root-owned
+#      (~/.gitconfig, Homebrew's etc/gitconfig, an included file) is a finding of its own, and so is a non-file origin. A root-owned copy
+#      (the /etc/gitconfig that install.sh round 8 wrote for /usr/bin/git) is tolerated: the user cannot change it and git runs one command. Also, for each of them: every config file it reads and every file those include (any condition,
+#      git's depth of 10, loops and unexpandable paths are findings) is read for hook.ggscan.* / core.hooksPath and for git aliases that
+#      start with `!`, carry -c / --config-env / --no-verify / -n, or mention hooksPath or hook.* (masked, value never shown).
+#   5. the login shell (dscl UserShell) must be /bin/zsh: the probes in 3 are zsh only.
+#   6. (round 3) the scrubbed-launcher row, a third zsh probe: quarterdeck's launcher drops every environment name containing KEY, so an
+#      office session's shell starts with GIT_CONFIG_COUNT and GIT_CONFIG_VALUE_0..4 but no GIT_CONFIG_KEY_*. A zsh started that way (env -i
+#      with exactly those, and nothing else) must end, after ~/.zshenv, with GIT_CONFIG_COUNT=5 and the five forced keys and values in
+#      launchd's order, and git working. Every zsh probe now also reports a digest of its sorted GIT_CONFIG_COUNT/KEY_*/VALUE_* lines
+#      (compared, never shown) and the exit code of `git config --list`.
+#   0. (round 3, 5 Dec 2026, security's root pin) THIS SCRIPT IS ROOT-OWNED, in ROOT beside the hooks, and the pin is root-owned too:
+#      ROOT/ggshield-pinned-manifest (written by install.sh from its own embedded manifest; it lists every other entry of ROOT, this script
+#      included, and is the one name the folder check lets stand outside the pin). Before any check the script hashes ITSELF and compares the
+#      sha-256 with its line in that pin; a pin that is missing, not a plain root-owned file, or writable by group/other, a missing line for
+#      this script, or a different hash = ONE alert through qd ("refused to run"), nothing else checked, exit 3. (A script that was changed
+#      cannot be trusted to report that itself: the real protection is that the user cannot write the root copy; this makes a stale or
+#      replaced copy, such as a user-owned file run by an old plist, say so.)
+# On drift: marker STATE/drift (time + findings), one alert through `qd post` per distinct set of findings (the Mac test timer's pattern:
+# a failed qd leaves STATE/alert-failed and is retried next run, and the first clean run after it still posts), and one all-clear post when
+# clean again. Exit 1 on drift. A check that cannot run (no pin, no /usr/bin/timeout) is itself drift. Every `die` (exit 2: cannot make the
+# state folder or a temp file, unknown argument) writes to stderr (the launchd log) and posts one alert through qd when it can (deduplicated
+# through STATE/died; cleared by the next run that finishes).
+# WHAT IS PRINTED: a value only when its key is core.hooksPath (any case). Any other forced key is shown as section.…variable (or, when that
+# does not look like a plain name, as key#<8 hex of its sha-256>), never whole, and its value never ("value not shown"). The hook.ggscan.command
+# value is never shown (it can carry an environment assignment with a credential).
+# Every printed value is one line of at most 200 characters (then an ellipsis); a GIT_CONFIG_COUNT that is not a plain number is not shown.
+# Only a known git section is printed in a key (core, hook, url, http, ...); any other section turns the key into key#<hash>.
+#
+# TEST MODE is taken ONLY from the command-line flag `--test`, never from the environment, so `launchctl setenv GGDRIFT_TEST=1` (which a
+# user agent inherits) cannot move a path or skip a check. The agent's plist runs `/usr/bin/env -i HOME=... /bin/sh <this>` with no
+# argument; in a real run this script ignores every GGDRIFT_* variable, ignores $HOME (the home comes from dscl, under a timeout), and the
+# only way to skip the root-owner checks is the flag. Test mode still checks modes, ACLs and every digest. `--print-config` prints the paths
+# a run would use and exits (the tests use it to prove the environment is ignored).
+#
+# NAMED LIMITS (this check does NOT cover):
+#   - an attacker running as the user: the agent plist (which names this script) and the user's config files are the user's; a plist edited
+#     to run another script is not seen by this script (the script and its pin are root-owned since round 3, so they cannot be edited).
+#     It detects accidents and tools such as `lefthook install`.
+#   - the check runs from / with a clean environment: a repo's own .git/config and a worktree config are never
+#     read (the global and system includeIf FILES are read, whatever their condition), so a repo-local `hook.ggscan.enabled=false` or `core.hooksPath` is not seen (the forced environment outranks a repo's
+#     hooksPath; nothing outranks `git -c`, `--no-verify`, or a process's own GIT_CONFIG_*).
+#   - GIT_CONFIG_PARAMETERS (what `git -c` sets) overrides the COUNT/KEY/VALUE list: it is checked in launchd's environment only, never in a
+#     running process; likewise a process started before the environment was set keeps its old one.
+#   - zsh only: `zsh -c` and `zsh -l -i -c` (so /etc/zshenv, ~/.zshenv, .zprofile, .zshrc, .zlogin, $ZDOTDIR) are probed, not `zsh -i` without -l,
+#     other shells, or a start-up file that behaves differently per terminal or per directory (the probe runs with TERM=dumb; this Mac's
+#     ~/.zshrc, ~/.zprofile, ~/.zshenv and /etc/zshrc have no TERM-dumb early return, checked 2 Dec 2026: if one is added, the probe must stop using it).
+#   - git aliases are read from the global, system and included files only; a REPO-LOCAL alias (.git/config) is never seen, and an
+#     alias is judged by its words, so one that runs a script which then passes -c is not caught. bash, sh, fish and tools that start git
+#     without a shell rely on launchd's environment alone. A start-up file that fakes the probe's own output (it runs in the user's shell
+#     and can redefine echo or whence) is the attacker-as-the-user limit.
+#   - only the three git paths above; a git elsewhere (mise, Xcode, a bundled git) is not read.
+#   - a stopped, unloaded or never-run agent, and a `die` before the home or the qd client is known (no home: nothing to post with): a
+#     dead-man reader on STATE/last-clean's age is runcove-0cn27.256.3.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
+unset ENV BASH_ENV CDPATH
+TO=/usr/bin/timeout
+to() { s=$1; shift; if [ -x "$TO" ]; then "$TO" -k 5 "$s" "$@"; else "$@"; fi; } # -k 5: a zsh -i ignores SIGTERM, so it is killed 5 s after the TERM
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+QD=; STATE=
+die() {
+    echo "ggshield-hooks-drift: $*" >&2
+    if [ -n "$QD" ] && [ -x "$QD" ]; then
+        m="The Mac's git-hooks drift check could not run: $*"
+        if [ -z "$STATE" ] || [ ! -d "$STATE" ] || [ "$(cat "$STATE/died" 2>/dev/null)" != "$m" ]; then
+            if to 60 "$QD" --office jeremys-mac post --channel home --not-a-question "$m" </dev/null; then
+                { [ -n "$STATE" ] && [ -d "$STATE" ] && printf '%s\n' "$m" > "$STATE/died"; } 2>/dev/null
+            fi
+        fi
+    fi
+    exit 2
+}
+HERE=$(cd "$(dirname "$0")" && pwd -P) || die "cannot find its own folder"
+PINNAME=ggshield-pinned-manifest; SELFNAME=ggshield-hooks-drift.sh
+TEST=0; PRINT=0; BAD=
+for a in "$@"; do case $a in --test) TEST=1 ;; --print-config) PRINT=1 ;; *) BAD=$a ;; esac; done
+if [ "$TEST" -eq 1 ]; then
+    ROOT=${GGDRIFT_ROOT:?}; MANIFEST=${GGDRIFT_MANIFEST:-$HERE/pinned-manifest}; STATE=${GGDRIFT_STATE:?}
+    QD=${GGDRIFT_QD:?}; PLIST=${GGDRIFT_PLIST:?}; GH=${GGDRIFT_HOME:?}; TO=${GGDRIFT_TIMEOUT:-/usr/bin/timeout}
+    GITS=${GGDRIFT_GITS:-/usr/bin/git}; LSHELL=${GGDRIFT_SHELL:-/bin/zsh}; UO=${GGDRIFT_USEROWNED:-} # UO: test mode only, a file to treat as user-owned
+else
+    ROOT=/usr/local/libexec/ggshield-git-hooks; MANIFEST=$ROOT/$PINNAME
+    GH=$(to 10 /usr/bin/dscl . -read "/Users/$(id -un)" NFSHomeDirectory </dev/null 2>/dev/null | awk '{print $2}')
+    case $GH in /*) ;; *) die "cannot read the home directory of $(id -un)" ;; esac
+    STATE=$GH/.local/state/ggshield-hooks-drift; QD=$GH/.local/bin/qd; PLIST=$GH/Library/LaunchAgents/dev.runcove.git-hookspath.plist
+    GITS="/usr/bin/git /opt/homebrew/bin/git /usr/local/bin/git"; UO=
+    LSHELL=$(to 10 /usr/bin/dscl . -read "/Users/$(id -un)" UserShell </dev/null 2>/dev/null | awk '{print $2}')
+fi
+if [ "$PRINT" -eq 1 ]; then echo "test=$TEST root=$ROOT state=$STATE qd=$QD home=$GH manifest=$MANIFEST"; exit 0; fi
+[ -z "$BAD" ] || die "unknown argument $BAD"
+mkdir -p "$STATE" || die "cannot make $STATE"
+F=$(mktemp "$STATE/findings.XXXXXX") || die "cannot make a temp file in $STATE"
+INCN=$(mktemp "$STATE/incn.XXXXXX") || die "cannot make a temp file in $STATE"
+EF=; FEF=; RP=; RH=
+trap 'rm -f "$F" "$EF" "$FEF" "$INCN"; [ -z "$RP" ] || rm -r -f "$RP"; [ -z "$RH" ] || rm -r -f "$RH"' EXIT
+d() { printf '%s\n' "$*" >> "$F"; }
+[ -x "$TO" ] || d "check ran without time limits: no $TO"
+sha() { to 20 shasum -a 256 < "$1" 2>/dev/null | cut -d' ' -f1; }
+# ---- 0: this script against the root-owned pin (round 3). Nothing else runs when it fails.
+refuse() { # WHY: one alert (deduplicated through STATE/refused), exit 3
+    echo "ggshield-hooks-drift: REFUSED to run: $*" >&2
+    m="The Mac's git-hooks drift check REFUSED to run (its own script or its root-owned pin is not what install.sh put there): $*. No other check was made."
+    if [ -x "$QD" ] && [ "$(cat "$STATE/refused" 2>/dev/null)" != "$m" ]; then
+        if to 60 "$QD" --office jeremys-mac post --channel home --not-a-question "$m" </dev/null; then printf '%s\n' "$m" > "$STATE/refused" 2>/dev/null; fi
+    fi
+    exit 3
+}
+selfcheck() {
+    [ -f "$MANIFEST" ] && [ ! -L "$MANIFEST" ] || refuse "no pin file at $MANIFEST"
+    [ "$TEST" -eq 1 ] || [ "$(stat -f %u "$MANIFEST")" = 0 ] || refuse "the pin $MANIFEST is not root-owned ($(stat -f %Su:%Sg "$MANIFEST"))"
+    case $(stat -f %Sp "$MANIFEST" | cut -c6,9) in *w*) refuse "the pin $MANIFEST is group- or other-writable" ;; esac
+    [ -z "$(ls -lde "$MANIFEST" 2>/dev/null | sed 1d)" ] || refuse "the pin $MANIFEST has an ACL entry"
+    _me=$(sha "$0"); _want=$(awk -v n="$SELFNAME" '$1=="f" && $4==n {print $2}' "$MANIFEST" 2>/dev/null)
+    [ -n "$_me" ] || refuse "cannot hash itself ($(cap "$0"))"
+    [ -n "$_want" ] || refuse "the pin has no line for $SELFNAME"
+    [ "$(printf '%s\n' "$_want" | wc -l | tr -d ' ')" = 1 ] || refuse "the pin has more than one line for $SELFNAME"
+    [ "$_me" = "$_want" ] || refuse "this script's sha-256 is $_me, the root-owned pin says $_want"
+    rm -f "$STATE/refused"
+}
+closed() { # PATH: no group/other write, no ACL entry (ls -e), root-owned unless test mode
+    m=$(stat -f %Sp "$1" 2>/dev/null) || { d "cannot stat $1"; return; }
+    case $(printf %s "$m" | cut -c6,9) in *w*) d "$1 is group- or other-writable ($m)" ;; esac
+    if ls -lde "$1" 2>/dev/null | sed 1d | grep -q .; then d "$1 has an ACL entry"; fi
+    if [ "$TEST" -eq 0 ]; then [ "$(stat -f %u "$1")" = 0 ] || d "$1 is not root-owned ($(stat -f %Su:%Sg "$1"))"; fi
+}
+kshow() { # a config key, made safe to print: known-section.…variable, else key#<hash>; never the whole key (a key can hold a credential)
+    case $1 in
+    *.*) s=${1%%.*}; v=${1##*.}
+         case $(printf %s "$s" | tr 'A-Z' 'a-z') in
+         core|hook|url|http|https|credential|include|includeif|safe|user|init|remote|branch|filter|diff|protocol|alias|gpg|commit|pull|push|fetch|transfer|receive|uploadpack)
+             case $v in [A-Za-z]*) case $v in *[!A-Za-z0-9-]*) ;; *) [ ${#v} -le 40 ] && { printf '%s.…%s' "$s" "$v"; return; } ;; esac ;; esac ;;
+         esac ;;
+    esac
+    printf 'key#%s' "$(printf %s "$1" | shasum -a 256 | cut -c1-8)"
+}
+cap() { # a value that is allowed on screen (a core.hooksPath, a link target, a name): one line, at most 200 characters
+    v=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+    if [ ${#v} -gt 200 ]; then printf '%s…' "$(printf '%s' "$v" | cut -c1-200)"; else printf '%s' "$v"; fi
+}
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; } # a value as one sh word, for a file that is sourced (never on an argv)
+okname() { case $1 in [A-Z]*) case $1 in *[!A-Z0-9_]*) return 1 ;; esac; [ ${#1} -le 40 ] ;; *) return 1 ;; esac; }
+
+selfcheck
+# ---- 1 and 2: the folder against the pin
+if [ ! -f "$MANIFEST" ] || [ -L "$MANIFEST" ]; then d "check cannot run: no pinned manifest at $MANIFEST"
+elif [ ! -d "$ROOT" ] || [ -L "$ROOT" ]; then d "$ROOT is missing or not a real directory"
+else
+    closed "$ROOT"
+    [ "$(stat -f %Lp "$ROOT")" = 755 ] || d "$ROOT mode is $(stat -f %Lp "$ROOT"), not 755"
+    [ "$TEST" -eq 1 ] || [ "$(stat -f %Su:%Sg "$ROOT")" = root:wheel ] || d "$ROOT is $(stat -f %Su:%Sg "$ROOT"), not root:wheel"
+    if [ "$TEST" -eq 0 ]; then
+        p=$(dirname "$ROOT")
+        while :; do
+            if [ -L "$p" ]; then d "$p is a symlink"; elif [ ! -d "$p" ]; then d "$p is not a directory"; else closed "$p"; fi
+            [ "$p" = / ] && break; p=$(dirname "$p")
+        done
+    fi
+    names=$(mktemp "$STATE/names.XXXXXX") || die "cannot make a temp file in $STATE"
+    # the pin file is the one entry no pin line can cover (it would have to hold its own hash): install.sh writes it root:wheel 0644 from the
+    # manifest it embeds. In a real run it IS the pin in use, so it is held to that here; in test mode only when it sits in the folder.
+    if [ -e "$ROOT/$PINNAME" ] || [ -L "$ROOT/$PINNAME" ]; then
+        if [ -L "$ROOT/$PINNAME" ] || [ ! -f "$ROOT/$PINNAME" ]; then d "$PINNAME: not a regular file"
+        else
+            closed "$ROOT/$PINNAME"
+            [ "$(stat -f %Lp "$ROOT/$PINNAME")" = 644 ] || d "$PINNAME: mode is $(stat -f %Lp "$ROOT/$PINNAME"), not 644"
+            [ "$TEST" -eq 1 ] || [ "$(stat -f %Su:%Sg "$ROOT/$PINNAME")" = root:wheel ] || d "$PINNAME: owner is $(stat -f %Su:%Sg "$ROOT/$PINNAME"), not root:wheel"
+        fi
+    fi
+    while read -r kind a b c; do
+        case $kind in
+        f) want=$a; x=$b; n=$c; p=$ROOT/$n ;;
+        l) t=$a; n=$b; p=$ROOT/$n ;;
+        *) continue ;;
+        esac
+        case $n in '' | . | .. | *[!A-Za-z0-9._-]*) d "the pin holds an unsafe name ($(kshow "$n"))"; continue ;; esac
+        printf '%s\n' "$n" >> "$names"
+        if [ "$kind" = f ]; then
+            if [ -L "$p" ] || [ ! -f "$p" ]; then d "$n: missing or not a regular file"; continue; fi
+            got=$(sha "$p"); [ "$got" = "$want" ] || d "$n: sha-256 is $got, pinned $want"
+            if [ "$x" = x ]; then mode=755; else mode=644; fi
+            [ "$(stat -f %Lp "$p")" = "$mode" ] || d "$n: mode is $(stat -f %Lp "$p"), pinned $mode"
+            closed "$p"
+            [ "$TEST" -eq 1 ] || [ "$(stat -f %Su:%Sg "$p")" = root:wheel ] || d "$n: owner is $(stat -f %Su:%Sg "$p"), not root:wheel"
+        else
+            [ -L "$p" ] || { d "$n: missing or not a symlink"; continue; }
+            [ "$(readlink "$p")" = "$t" ] || d "$n: points at $(cap "$(readlink "$p")"), pinned $t"
+        fi
+    done < "$MANIFEST"
+    [ -s "$names" ] || d "check cannot run: pinned manifest lists nothing"
+    LC_ALL=C ls -A "$ROOT" | LC_ALL=C sort > "$names.have"
+    LC_ALL=C sort "$names" > "$names.want"
+    LC_ALL=C comm -23 "$names.have" "$names.want" | grep -vxF "$PINNAME" | while read -r n; do d "$(cap "$n"): not in the pin (extra entry)"; done
+    rm -f "$names" "$names.have" "$names.want"
+fi
+
+# ---- 3: the forced hooksPath, as git resolves it
+lget() { # NAME: launchd's value
+    if [ "$TEST" -eq 1 ]; then eval "printf '%s' \"\${GGDRIFT_L_$1-}\""; else to 10 /bin/launchctl getenv "$1" </dev/null 2>/dev/null; fi
+}
+for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME; do
+    [ -z "$(lget $nm)" ] || d "launchd sets $nm (value not shown): it overrides or hides git config"
+done
+lh=$(lget HOME); [ -z "$lh" ] || [ "$lh" = "$GH" ] || d "launchd sets HOME to something other than $GH (value not shown): git reads another home's config"
+lc=$(lget GIT_CONFIG_COUNT)
+case $lc in '' | *[!0-9]* | ?????*) d "launchd's GIT_CONFIG_COUNT is unset or not a plain number (value not shown): core.hooksPath is not forced"; lc=-1 ;; esac
+SCAN=$ROOT/ggshield-prepush-scan
+if [ "$lc" -eq 0 ]; then d "launchd's GIT_CONFIG_COUNT is 0: core.hooksPath is not forced"
+elif [ "$lc" -lt 0 ]; then :
+elif [ "$lc" -gt 50 ]; then d "launchd's GIT_CONFIG_COUNT is $lc (over 50)"
+else
+    [ "$lc" -eq 5 ] || d "launchd's GIT_CONFIG_COUNT is $lc, not 5: exactly core.hooksPath, hook.ggscan.command, hook.ggscan.event, hook.ggscan.enabled and hook.pre-push.enabled are forced"
+    # the forced values go to git through a 0600 file that sh sources, never on an argv (ps shows argv to every user). EF also turns the
+    # global and system config off (section 3's proof); FEF holds the forced entries alone, for section 4's reads of the real config files.
+    EF=$(mktemp "$STATE/forced.XXXXXX") || die "cannot make a temp file in $STATE"
+    FEF=$(mktemp "$STATE/forcedonly.XXXXXX") || die "cannot make a temp file in $STATE"
+    echo "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=$lc" > "$EF"
+    echo "export GIT_CONFIG_COUNT=$lc" > "$FEF"
+    i=0; nhp=0; nhc=0; nhe=0; nha=0; nhq=0
+    while [ "$i" -lt "$lc" ]; do
+        k=$(lget "GIT_CONFIG_KEY_$i"); v=$(lget "GIT_CONFIG_VALUE_$i")
+        kl=$(printf %s "$k" | tr 'A-Z' 'a-z')
+        case $kl in
+        core.hookspath) nhp=$((nhp + 1)); [ "$v" = "$ROOT" ] || d "launchd GIT_CONFIG_KEY_$i is core.hooksPath, value '$(cap "$v")', not $ROOT" ;;
+        hook.ggscan.command) nhc=$((nhc + 1)); [ "$v" = "$SCAN" ] || d "launchd GIT_CONFIG_KEY_$i is hook.ggscan.command, value is not $SCAN (value not shown)" ;;
+        hook.ggscan.event) nhe=$((nhe + 1)); [ "$v" = pre-push ] || d "launchd GIT_CONFIG_KEY_$i is hook.ggscan.event, value is not pre-push (value not shown)" ;;
+        hook.ggscan.enabled) nha=$((nha + 1)); [ "$v" = true ] || d "launchd GIT_CONFIG_KEY_$i is hook.ggscan.enabled, value is not true (value not shown)" ;;
+        hook.pre-push.enabled) nhq=$((nhq + 1)); [ "$v" = true ] || d "launchd GIT_CONFIG_KEY_$i is hook.pre-push.enabled, value is not true (value not shown)" ;;
+        *) d "launchd GIT_CONFIG_KEY_$i is $(kshow "$k"), value not shown" ;;
+        esac
+        { printf 'export GIT_CONFIG_KEY_%s=' "$i"; shq "$k"; printf '\nexport GIT_CONFIG_VALUE_%s=' "$i"; shq "$v"; echo; } | tee -a "$EF" >> "$FEF"
+        i=$((i + 1))
+    done
+    [ "$nhp" -eq 1 ] || d "launchd forces core.hooksPath $nhp times, not once"
+    [ "$nhc" -eq 1 ] || d "launchd forces hook.ggscan.command $nhc times, not once (value not shown)"
+    [ "$nhe" -eq 1 ] || d "launchd forces hook.ggscan.event $nhe times, not once"
+    [ "$nha" -eq 1 ] || d "launchd forces hook.ggscan.enabled $nha times, not once"
+    [ "$nhq" -eq 1 ] || d "launchd forces hook.pre-push.enabled $nhq times, not once"
+    got=$(cd / && to 20 /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin /bin/sh -c '. "$1" && exec /usr/bin/git config --get core.hooksPath' sh "$EF" </dev/null 2>/dev/null)
+    [ "$got" = "$ROOT" ] || d "git with launchd's forced environment resolves core.hooksPath to '$(cap "$got")', not $ROOT"
+    got=$(cd / && to 20 /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin /bin/sh -c '. "$1" && exec /usr/bin/git config --get-all hook.ggscan.command | tr "\n" "|"' sh "$EF" </dev/null 2>/dev/null)
+    [ "$got" = "$SCAN|" ] || d "git with launchd's forced environment resolves hook.ggscan.command to something other than $SCAN (value not shown)"
+    for hk in "hook.ggscan.event pre-push" "hook.ggscan.enabled true" "hook.pre-push.enabled true"; do
+        got=$(cd / && to 20 /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin /bin/sh -c '. "$1" && exec /usr/bin/git config --get-all "$2" | tr "\n" "|"' sh "$EF" "${hk% *}" </dev/null 2>/dev/null)
+        [ "$got" = "${hk#* }|" ] || d "git with launchd's forced environment resolves ${hk% *} to something other than ${hk#* } (value not shown)"
+    done
+    rm -f "$EF"; EF=
+fi
+# What a zsh does to git's config. It starts with NOTHING but HOME, PATH and TERM=dumb, twice: `zsh -c` (/etc/zshenv and ~/.zshenv) and
+# `zsh -l -i -c` (also .zprofile, .zshrc, .zlogin and a ZDOTDIR set from .zshenv). Each run reports (names only, never values; every report
+# line starts with @@P@@ so a start-up banner is harmless): what `git` means in that shell (`whence -w git` must be "command", `whence -p git`
+# one of the known git paths: a function, an alias or a PATH entry in front of the real git can add -c hook.ggscan.enabled=false), every GIT_* /
+# XDG_* variable, HOME, and git's COMMAND-scope keys (what GIT_CONFIG_COUNT/KEY/VALUE and GIT_CONFIG_PARAMETERS set). Exactly GIT_CONFIG_COUNT,
+# GIT_CONFIG_KEY_0..4, GIT_CONFIG_VALUE_0..4 and the five keys of section 3 are allowed (the command's value is compared
+# in the probe's report and never printed): anything else (a second forced key, GIT_CONFIG_GLOBAL,
+# GIT_CONFIG_PARAMETERS, XDG_CONFIG_HOME, another HOME) can turn ggscan off with no other sign (`git hook list` still prints a hook disabled
+# through -c or GIT_CONFIG_*). A run that times out (20 s, then KILL 5 s later: zsh -i ignores TERM) is retried once with 60 s; if that times out too it is ONE
+# finding "probe inconclusive: timed out (load N)" and none of that probe's other checks run (never clean). A run that exits non-zero or does not
+# reach its last line is a finding, never clean. Every report line starts with @@P<16 random hex digits>@@ (new each run, so a start-up file cannot print a
+# ready-made report) and each of HP, WHENCEW, WHENCEP, HOMEV, XDGV must appear exactly once.
+NONCE=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n'); [ ${#NONCE} -eq 16 ] || die "cannot make a random marker for the zsh probe"
+ZS0=$(cat <<'ZSEOF'
+cd / || exit 3
+echo "@@P@@WHENCEW=$(whence -w git)"
+echo "@@P@@WHENCEP=$(whence -p git)"
+echo "@@P@@HOMEV=$HOME"
+echo "@@P@@XDGV=${XDG_CONFIG_HOME+set}"
+/usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_)' | /usr/bin/sed 's/^/@@P@@ENV /'
+echo "@@P@@HP=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get core.hooksPath)"
+echo "@@P@@HC=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.command | /usr/bin/tr '\n' '|')"
+echo "@@P@@HE=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.event | /usr/bin/tr '\n' '|')"
+echo "@@P@@HA=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.enabled | /usr/bin/tr '\n' '|')"
+echo "@@P@@HQ=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.pre-push.enabled | /usr/bin/tr '\n' '|')"
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --list --show-scope --name-only | /usr/bin/grep '^command' | /usr/bin/sed 's/^command[[:space:]]*/@@P@@CMD /'
+echo "@@P@@KVH=$(/usr/bin/env | /usr/bin/grep -E '^GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+)=' | /usr/bin/awk '/^GIT_CONFIG_KEY_/{print "GIT_CONFIG_KEY_" tolower(substr($0, 16)); next} {print}' | LC_ALL=C /usr/bin/sort | /usr/bin/shasum -a 256 | /usr/bin/cut -d' ' -f1)"
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --list >/dev/null 2>&1; echo "@@P@@GITRC=$?"
+echo "@@P@@DONE"
+exit 0
+ZSEOF
+)
+KVWANT=$(printf '%s\n' "GIT_CONFIG_COUNT=5" "GIT_CONFIG_KEY_0=core.hookspath" "GIT_CONFIG_VALUE_0=$ROOT" "GIT_CONFIG_KEY_1=hook.ggscan.command" "GIT_CONFIG_VALUE_1=$SCAN" "GIT_CONFIG_KEY_2=hook.ggscan.event" "GIT_CONFIG_VALUE_2=pre-push" "GIT_CONFIG_KEY_3=hook.ggscan.enabled" "GIT_CONFIG_VALUE_3=true" "GIT_CONFIG_KEY_4=hook.pre-push.enabled" "GIT_CONFIG_VALUE_4=true" | LC_ALL=C sort | shasum -a 256 | cut -d' ' -f1)
+ZENVX= # extra environment words for the next probe (the scrubbed-launcher probe sets them)
+ZS=$(printf '%s\n' "$ZS0" | sed "s/@@P@@/@@P${NONCE}@@/g") # every report line carries this run's random marker: a start-up file cannot print a ready-made clean report
+zprobe() { # LABEL [zsh options before -c]
+    lab=$1; shift
+    zout=$(cd / && to "$ZB1" /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin TERM=dumb $ZENVX /bin/zsh "$@" -c "$ZS" </dev/null 2>/dev/null); zrc=$?
+    if [ "$zrc" -eq 124 ] || [ "$zrc" -eq 137 ]; then # a timeout is retried once with a longer budget (a loaded Mac is slow, not drifted)
+        zout=$(cd / && to "$ZB2" /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin TERM=dumb $ZENVX /bin/zsh "$@" -c "$ZS" </dev/null 2>/dev/null); zrc=$?
+        if [ "$zrc" -eq 124 ] || [ "$zrc" -eq 137 ]; then # still no answer: ONE finding of its own, no other check of this probe, never clean
+            d "zsh $lab probe inconclusive: timed out (load $(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'))"
+            return
+        fi
+    fi
+    [ "$zrc" -eq 0 ] || d "zsh $lab: the probe exited $zrc (never read as clean)"
+    zl() { printf '%s\n' "$zout" | sed -n "s/^@@P${NONCE}@@$1//p"; }
+    [ "$(printf '%s\n' "$zout" | grep -cx "@@P${NONCE}@@DONE")" = 1 ] || d "zsh $lab: the probe did not reach its last line exactly once"
+    for zk in HP= HC= HE= HA= HQ= WHENCEW= WHENCEP= HOMEV= XDGV= KVH= GITRC=; do
+        [ "$(zl "$zk" | wc -l | tr -d ' ')" = 1 ] || d "zsh $lab: the probe reported ${zk%=} $(zl "$zk" | wc -l | tr -d ' ') times, not once (a start-up file may be faking its output)"
+    done
+    got=$(zl 'HP=' | head -n 1)
+    [ "$got" = "$ROOT" ] || d "zsh $lab (reads $GH/.zshenv): core.hooksPath resolves to '$(cap "$got")', not $ROOT"
+    [ "$(zl 'HC=' | head -n 1)" = "$SCAN|" ] || d "zsh $lab (reads $GH/.zshenv): hook.ggscan.command is not forced to exactly $SCAN (value not shown)"
+    [ "$(zl 'HE=' | head -n 1)" = "pre-push|" ] || d "zsh $lab (reads $GH/.zshenv): hook.ggscan.event is not forced to exactly pre-push (value not shown)"
+    [ "$(zl 'HA=' | head -n 1)" = "true|" ] || d "zsh $lab (reads $GH/.zshenv): hook.ggscan.enabled is not forced to exactly true (value not shown)"
+    [ "$(zl 'HQ=' | head -n 1)" = "true|" ] || d "zsh $lab (reads $GH/.zshenv): hook.pre-push.enabled is not forced to exactly true (value not shown)"
+    [ "$(zl 'KVH=' | head -n 1)" = "$KVWANT" ] || d "zsh $lab (reads $GH/.zshenv): GIT_CONFIG_COUNT/KEY/VALUE are not exactly the five forced entries (count 5, core.hooksPath, hook.ggscan.command, event, enabled, hook.pre-push.enabled, in that order; values not shown)"
+    [ "$(zl 'GITRC=' | head -n 1)" = 0 ] || d "zsh $lab (reads $GH/.zshenv): git does not work there (git config --list exits $(cap "$(zl 'GITRC=' | head -n 1)"))"
+    [ "$(zl 'WHENCEW=' | head -n 1)" = "git: command" ] || d "zsh $lab: git is not a plain command there ($(cap "$(zl 'WHENCEW=' | head -n 1)")): a function or alias can add -c options"
+    wp=$(zl 'WHENCEP=' | head -n 1); okp=0
+    for g in $GITS; do [ "$wp" = "$g" ] && okp=1; done
+    [ "$TEST" -eq 1 ] && [ "$wp" = /usr/bin/git ] && okp=1 # test mode only: the scratch GITS are wrappers, but a zsh there still finds the real git
+    [ "$okp" -eq 1 ] || d "zsh $lab: git resolves to $(cap "$wp"), not one of the known git paths"
+    [ "$(zl 'HOMEV=' | head -n 1)" = "$GH" ] || d "zsh $lab: the start-up files change HOME (value not shown)"
+    [ "$(zl 'XDGV=' | head -n 1)" != set ] || d "zsh $lab: the start-up files set XDG_CONFIG_HOME (value not shown)"
+    zl 'ENV ' | while read -r nm; do
+        case $nm in GIT_CONFIG_COUNT | GIT_CONFIG_KEY_[0-4] | GIT_CONFIG_VALUE_[0-4]) ;; *) if okname "$nm"; then d "zsh $lab: the start-up files export $nm (value not shown)"; else d "zsh $lab: the start-up files export a variable with an odd name"; fi ;; esac
+    done
+    zl 'CMD ' | while read -r k; do
+        case $(printf %s "$k" | tr 'A-Z' 'a-z') in core.hookspath | hook.ggscan.command | hook.ggscan.event | hook.ggscan.enabled | hook.pre-push.enabled) ;; *) d "zsh $lab: the start-up files set the git config key $(kshow "$k") (value not shown)" ;; esac
+    done
+}
+ZB1=20; ZB2=60; [ "$TEST" -eq 1 ] && { ZB1=${GGDRIFT_ZB1:-20}; ZB2=${GGDRIFT_ZB2:-60}; } # test mode only: shorter budgets
+[ "$LSHELL" = /bin/zsh ] || d "the login shell is '$(cap "$LSHELL")', not /bin/zsh: the zsh probes below do not describe the shell that starts git"
+zprobe "-c"
+zprobe "-l -i -c" -l -i
+# row 6: what quarterdeck's launcher hands a session (names containing KEY dropped): COUNT and the five VALUEs, no KEYs
+ZENVX="GIT_CONFIG_COUNT=5 GIT_CONFIG_VALUE_0=$ROOT GIT_CONFIG_VALUE_1=$SCAN GIT_CONFIG_VALUE_2=pre-push GIT_CONFIG_VALUE_3=true GIT_CONFIG_VALUE_4=true"
+zprobe "scrubbed-launcher -c"
+ZENVX=
+grep -Fq "\"$ROOT\"" "$PLIST" 2>/dev/null || d "$PLIST does not name $ROOT"
+grep -Fq "setenv GIT_CONFIG_COUNT 5;" "$PLIST" 2>/dev/null || d "$PLIST does not set GIT_CONFIG_COUNT 5"
+grep -Fq "setenv GIT_CONFIG_KEY_1 hook.ggscan.command;" "$PLIST" 2>/dev/null || d "$PLIST does not set GIT_CONFIG_KEY_1 to hook.ggscan.command"
+grep -Fq "setenv GIT_CONFIG_VALUE_1 \"$SCAN\"" "$PLIST" 2>/dev/null || d "$PLIST does not set GIT_CONFIG_VALUE_1 to $SCAN"
+grep -Fq "setenv GIT_CONFIG_KEY_2 hook.ggscan.event; /bin/launchctl setenv GIT_CONFIG_VALUE_2 pre-push;" "$PLIST" 2>/dev/null || d "$PLIST does not set GIT_CONFIG_KEY_2/VALUE_2 to hook.ggscan.event pre-push"
+grep -Fq "setenv GIT_CONFIG_KEY_3 hook.ggscan.enabled; /bin/launchctl setenv GIT_CONFIG_VALUE_3 true;" "$PLIST" 2>/dev/null || d "$PLIST does not set GIT_CONFIG_KEY_3/VALUE_3 to hook.ggscan.enabled true"
+grep -Fq "setenv GIT_CONFIG_KEY_4 hook.pre-push.enabled; /bin/launchctl setenv GIT_CONFIG_VALUE_4 true<" "$PLIST" 2>/dev/null || d "$PLIST does not set GIT_CONFIG_KEY_4/VALUE_4 to hook.pre-push.enabled true"
+
+# The files git reads, each followed through every include / includeIf path whatever its condition (the check runs from /, so a condition
+# that depends on the repo is never evaluated here), to git's own depth of 10, with a list of the files on the way (a loop is a finding).
+# Every file (git's global / system / XDG files too) is read for git ALIASES that could bypass the hook: any alias.* whose value starts
+# with `!`, has a word -c..., --config-env..., --no-verify... or -n..., or contains hook.* / hooksPath is a finding (name masked, value never
+# shown). Every file below the top ones is also read for hook.ggscan.* and core.hooksPath. Git's exit code is kept for each read: 0 and 1
+# (no match) are normal, anything else (128 for `~nosuchuser/x`, a timeout) is a finding. A missing or unreadable file is a finding.
+# "~/" is the user's home; a relative path is relative to the file that names it; `~user/` and `%(prefix)/` cannot be expanded here: a finding.
+# Each function has a subshell body, so a recursive call cannot overwrite its caller's variables.
+gcfg() { _g=$1; shift; (cd / && to 20 /usr/bin/env -i HOME="$GH" "$_g" "$@" </dev/null 2>/dev/null); } # GIT ARGS: git with a clean environment
+badalias() { # VALUE: can this alias value switch the hook off or skip it?
+    case $1 in '!'*) return 0 ;; esac
+    case $(printf %s "$1" | tr 'A-Z' 'a-z') in *hookspath* | *hook.*) return 0 ;; esac
+    for w in $1; do case $w in -c* | --config-env* | --no-verify* | -n*) return 0 ;; esac; done
+    return 1
+}
+incfile() ( # FILE DEPTH GIT CHAIN TOP: read FILE (TOP=1: a file git itself reads, so only aliases and includes), then the files it names
+    f=$1; dep=$2; gg=$3; chain=$4; top=$5
+    set -f
+    if [ ! -r "$f" ] || [ ! -f "$f" ]; then d "$gg: the included file $(cap "$f") is missing or unreadable"; return; fi
+    if printf '%s\n' "$chain" | grep -Fxq -- "$f"; then d "$gg: the included file $(cap "$f") includes itself (a loop)"; return; fi
+    echo x >> "$INCN"
+    [ "$(wc -l < "$INCN" | tr -d ' ')" -le 200 ] || { d "$gg: more than 200 included files: not all read"; return; }
+    chain="$chain
+$f"
+    if [ "$top" -eq 0 ]; then
+        o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^(hook\.ggscan\.|core\.hookspath$)'); rc=$?
+        case $rc in
+        0) d "$gg: the included file $(cap "$f") sets hook.ggscan.* or core.hooksPath (value not shown)" ;;
+        1) ;;
+        *) d "$gg: git could not read the included file $(cap "$f") (exit $rc)" ;;
+        esac
+    fi
+    o=$(gcfg "$gg" config --file "$f" --no-includes --get-regexp '^alias\.'); rc=$?
+    case $rc in 0 | 1) ;; *) d "$gg: git could not read the aliases of $(cap "$f") (exit $rc)" ;; esac
+    an=; hit=
+    while IFS= read -r l; do
+        case $l in alias.*) an=${l%% *}; hit=; case $l in *' '*) av=${l#* } ;; *) av= ;; esac ;; *) av=$l ;; esac
+        [ -z "$hit" ] || continue
+        if badalias "$av"; then hit=1; d "$gg: $(cap "$f") defines the git alias $(kshow "$an"), which can switch a hook off or skip it (value not shown)"; fi
+    done <<ALEOF
+$o
+ALEOF
+    o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^include(if\..*)?\.path$'); rc=$?
+    case $rc in 0) ;; 1) return ;; *) d "$gg: git could not read the includes of $(cap "$f") (exit $rc)"; return ;; esac
+    [ "$dep" -lt 10 ] || { d "$gg: $(cap "$f") is 10 includes deep and names another: git itself refuses that"; return; }
+    ks=$(printf '%s\n' "$o" | sort -u)
+    while IFS= read -r k; do
+        [ -n "$k" ] || continue
+        vs=$(gcfg "$gg" config --file "$f" --no-includes --get-all "$k"); rc=$?
+        [ "$rc" -eq 0 ] || { d "$gg: git could not read an include path of $(cap "$f") (exit $rc)"; continue; }
+        while IFS= read -r v; do
+            case $v in
+            '') continue ;;
+            /*) ;;
+            '~/'*) v=$GH/${v#'~/'} ;;
+            '~'* | '%('*) d "$gg: an include path in $(cap "$f") cannot be expanded here ($(cap "$v"))"; continue ;;
+            *) v=$(dirname "$f")/$v ;;
+            esac
+            incfile "$v" $((dep + 1)) "$gg" "$chain" 0
+        done <<VLEOF
+$vs
+VLEOF
+    done <<KLEOF
+$ks
+KLEOF
+)
+incscan() ( # GIT: every file this git reads (global, system, XDG: from the origin of each key), then what they include
+    : > "$INCN" || { d "$1: cannot reset the include counter"; return; }
+    o=$(gcfg "$1" config --no-includes --show-origin --name-only --list); rc=$?
+    case $rc in 0 | 1) ;; *) d "$1: git could not list its config files (exit $rc)"; return ;; esac
+    fl=$(printf '%s\n' "$o" | awk -F'\t' '$1 ~ /^file:/ {print substr($1, 6)}' | sort -u)
+    while IFS= read -r of; do
+        [ -n "$of" ] || continue
+        incfile "$of" 0 "$1" "" 1
+    done <<FLEOF
+$fl
+FLEOF
+)
+
+# ---- 4: the config hook, read by each git with a clean environment (includes followed)
+TAB=$(printf '\t')
+# `git hook list` outside a repository ignores a command that is only in GIT_CONFIG_* (measured 5 Dec 2026, Apple Git 2.54: "fatal: hook.ggscan.command
+# must be configured"), so it runs inside an empty scratch repository of our own (no templates, no hooks) in the state folder
+RP=$(mktemp -d "$STATE/repo.XXXXXX") || die "cannot make a temp folder in $STATE"
+(cd / && to 20 /usr/bin/env -i HOME="$GH" /usr/bin/git init -q --template= "$RP" </dev/null >/dev/null 2>&1) || d "cannot make the scratch repository for git hook list"
+# round 2 (5 Dec 2026): a second scratch repository whose own .git/config is hostile: it tries to switch the scan off or elsewhere. The forced
+# entries come after every file, so each key must still answer the forced value and `git hook list pre-push` must still list plain `ggscan`.
+RH=$(mktemp -d "$STATE/hostile.XXXXXX") || die "cannot make a temp folder in $STATE"
+if (cd / && to 20 /usr/bin/env -i HOME="$GH" /usr/bin/git init -q --template= "$RH" </dev/null >/dev/null 2>&1); then
+    printf '[core]\n\thooksPath = /nonexistent-hostile\n[hook "ggscan"]\n\tenabled = false\n\tevent =\n\tcommand = /usr/bin/false\n[hook "pre-push"]\n\tenabled = false\n' >> "$RH/.git/config" || d "cannot write the hostile scratch repository's config"
+else
+    d "cannot make the hostile scratch repository"
+fi
+for g in $GITS; do
+    [ -x "$g" ] || continue
+    # git as a process started from launchd's environment reads it: clean environment, plus the forced entries (none when launchd's are unusable)
+    c() { (cd / && to 20 /usr/bin/env -i HOME="$GH" /bin/sh -c '[ -z "$1" ] || . "$1" || exit 1; shift; exec "$@"' sh "$FEF" "$g" "$@" </dev/null 2>/dev/null); }
+    # core.hooksPath in the FILES (clean environment, nothing forced): a process that has lost the forced environment still gets the right folder
+    hp=$(cd / && to 20 /usr/bin/env -i HOME="$GH" "$g" config --includes --get core.hooksPath </dev/null 2>/dev/null)
+    [ "$hp" = "$ROOT" ] || d "$g: the effective core.hooksPath (includes followed) is '$(cap "$hp")', not $ROOT"
+    (cd "$RP" && to 20 /usr/bin/env -i HOME="$GH" /bin/sh -c '[ -z "$1" ] || . "$1" || exit 1; shift; exec "$@"' sh "$FEF" "$g" hook list pre-push </dev/null 2>/dev/null) | grep -Fxq ggscan || d "$g: git hook list pre-push does not list ggscan (absent or disabled)"
+    if [ -n "$FEF" ]; then
+        hh() { (cd "$RH" && to 20 /usr/bin/env -i HOME="$GH" /bin/sh -c '. "$1" || exit 1; shift; exec "$@"' sh "$FEF" "$g" "$@" </dev/null 2>/dev/null); }
+        for hk in "core.hooksPath $ROOT" "hook.ggscan.command $SCAN" "hook.ggscan.event pre-push" "hook.ggscan.enabled true" "hook.pre-push.enabled true"; do
+            got=$(hh config --get "${hk% *}")
+            [ "$got" = "${hk#* }" ] || d "$g: in a repository whose own .git/config sets hostile values, ${hk% *} does not resolve to the forced value (value not shown): a repo can override it"
+        done
+        hh hook list pre-push | grep -Fxq ggscan || d "$g: in a repository whose own .git/config sets hostile values (enabled=false, empty event), git hook list pre-push does not list ggscan: a repo can switch the scan off"
+    fi
+    incscan "$g"
+    # hook.ggscan.command, each value with its origin (round 8: forced in the environment, so exactly one `command line:` value and no copy in a
+    # file the user owns). The value is only compared, never shown.
+    ho=$(c config --includes --show-origin --get-all hook.ggscan.command); hn=0; hbad=0; hcl=0
+    while IFS= read -r hl; do
+        [ -n "$hl" ] || continue
+        hn=$((hn + 1)); oc=${hl%%"$TAB"*}; hv=${hl#*"$TAB"}
+        [ "$hv" = "$SCAN" ] || hbad=1
+        case $oc in
+        'command line:') hcl=$((hcl + 1)) ;;
+        file:*) of=${oc#file:}
+            if [ "$TEST" -eq 1 ]; then [ -n "$UO" ] && [ "$of" = "$UO" ] && uid=501 || uid=0; else uid=$(stat -f %u "$of" 2>/dev/null); fi
+            [ "$uid" = 0 ] || d "$g: hook.ggscan.command is set in a user-owned file $(cap "$of") (value not shown): it must be forced in the environment only" ;;
+        *) d "$g: hook.ggscan.command is set from a non-file origin ($(cap "${oc%%:*}")) (value not shown)" ;;
+        esac
+    done <<HOEOF
+$ho
+HOEOF
+    { [ "$hn" -gt 0 ] && [ "$hbad" -eq 0 ]; } || d "$g: hook.ggscan.command differs from $SCAN (value not shown)"
+    [ "$hcl" -eq 1 ] || d "$g: hook.ggscan.command comes from the command line (the forced environment) $hcl times, not exactly once"
+done
+
+# ---- verdict, marker, alert
+post() { # TEXT
+    [ -x "$QD" ] || { printf '%s no quarterdeck client at %s\n' "$(now)" "$QD" > "$STATE/alert-failed"; return 1; }
+    if to 60 "$QD" --office jeremys-mac post --channel home --not-a-question "$1" </dev/null; then rm -f "$STATE/alert-failed"; return 0; fi
+    printf '%s qd post failed\n' "$(now)" > "$STATE/alert-failed"; return 1
+}
+rm -f "$STATE/died"
+if [ -s "$F" ]; then
+    sig=$(sha "$F"); [ -n "$sig" ] || sig=$(cksum < "$F")
+    { echo "since $(cat "$STATE/drift.since" 2>/dev/null || now)"; echo "checked $(now)"; cat "$F"; } > "$STATE/drift.new" && mv -f "$STATE/drift.new" "$STATE/drift"
+    [ -f "$STATE/drift.since" ] || now > "$STATE/drift.since"
+    echo "DRIFT: $(wc -l < "$F" | tr -d ' ') finding(s); marker $STATE/drift"; cat "$F"
+    if [ "$sig" != "$(cat "$STATE/alerted-sig" 2>/dev/null)" ] || [ -f "$STATE/alert-failed" ]; then
+        post "The Mac's machine-wide git hooks no longer match their pin ($(wc -l < "$F" | tr -d ' ') finding(s)). First: $(head -n 1 "$F" | cut -c1-160). All of them: $STATE/drift on the Mac." && printf '%s\n' "$sig" > "$STATE/alerted-sig"
+    fi
+    exit 1
+fi
+echo "clean: $ROOT matches the pin"
+rm -f "$STATE/drift" "$STATE/drift.since"
+# an alert that was never delivered (alert-failed) must still be followed by a post, even though no alerted-sig was written
+if [ -f "$STATE/alerted-sig" ]; then post "The Mac's machine-wide git hooks match their pin again." && rm -f "$STATE/alerted-sig"
+elif [ -f "$STATE/alert-failed" ]; then post "The Mac's machine-wide git hooks match their pin again; an earlier drift alert or all-clear could not be posted."; fi
+now > "$STATE/last-clean"
+exit 0

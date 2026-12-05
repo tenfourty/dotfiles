@@ -69,8 +69,8 @@ row() { local r=$1 t=$2 d=$3; shift 3; if "$@"; then ok "$r [$t] ($V) $d"; else 
 sha() { shasum -a 256 < "$1" | cut -d' ' -f1; }
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 # ---- fixtures (the fake-home inputs are the read-only copies test-r8.sh makes of the live r6-shaped files)
-OLDHOME=${INPUTS:-/tmp/qd-scratch/prepush-r8/inputs}
-[ -f "$OLDHOME/zshenv.orig" ] || { echo "no fake-home inputs in $OLDHOME (run test-r8.sh once)" >&2; exit 2; }
+OLDHOME=${INPUTS:-/tmp/qd-scratch/ggscan/inputs-r6}   # the path the plist.orig was built with (fixtures-r6/make-inputs.sh)
+[ -f "$OLDHOME/zshenv.orig" ] || sh "$SRC/fixtures-r6/make-inputs.sh" "$OLDHOME" || { echo "cannot build the fake home inputs in $OLDHOME" >&2; exit 2; }
 mkhome() { H=$W/$1; mkdir -p "$H/Library/LaunchAgents" "$H/Library/Application Support/ggshield"
     cp -p "$OLDHOME/zshenv.orig" "$H/.zshenv"; sed "s|$OLDHOME/fakehome|$H|g" "$OLDHOME/plist.orig" > "$H/Library/LaunchAgents/dev.runcove.git-hookspath.plist"; cp -p "$OLDHOME/gitconfig.orig" "$H/.gitconfig"; }
 copytree() { A=$W/$1; mkdir -p "$A"; cp -Rp "$TREE/files" "$TREE/install.sh" "$TREE/apply-user.sh" "$TREE/uninstall.sh" "$TREE/undo-user.sh" "$TREE/r6" "$A/"

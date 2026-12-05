@@ -55,8 +55,8 @@ esac
 pass=0; fail=0
 ok() { pass=$((pass+1)); echo "PASS $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-OLDHOME=${INPUTS:-/tmp/qd-scratch/prepush-r8/inputs}   # the path the plist.orig was built with (test-r8.sh)
-[ -f "$OLDHOME/zshenv.orig" ] || { echo "no fake-home inputs in $OLDHOME" >&2; exit 2; }
+OLDHOME=${INPUTS:-/tmp/qd-scratch/ggscan/inputs-r6}   # the path the plist.orig was built with (fixtures-r6/make-inputs.sh)
+[ -f "$OLDHOME/zshenv.orig" ] || sh "$SRC/fixtures-r6/make-inputs.sh" "$OLDHOME" || { echo "cannot build the fake home inputs in $OLDHOME" >&2; exit 2; }
 mkhome() { H=$W/$1; mkdir -p "$H/Library/LaunchAgents" "$H/Library/Application Support/ggshield"
     cp -p "$OLDHOME/zshenv.orig" "$H/.zshenv"; sed "s|$OLDHOME/fakehome|$H|g" "$OLDHOME/plist.orig" > "$H/Library/LaunchAgents/dev.runcove.git-hookspath.plist"; cp -p "$OLDHOME/gitconfig.orig" "$H/.gitconfig"; }
 copytree() { A=$W/$1; mkdir -p "$A"; cp -Rp "$TREE/files" "$TREE/install.sh" "$TREE/apply-user.sh" "$TREE/uninstall.sh" "$TREE/undo-user.sh" "$TREE/r6" "$A/"
@@ -154,16 +154,18 @@ mkhome hA1; sysgc_row_setup A1; PFX=/private/tmp/qd-scratch/none/ggshield-git-ho
 sh "$TREE/apply-user.sh" --prefix "$STUB5" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A1.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
 # the scan command in the config is the stub dir's prefix path; make it a real scan: point --prefix at a dir whose ggshield-prepush-scan is the real one
-if [ "$RC" -eq 0 ] && grep -q 'hook.ggscan.command\|ggshield-prepush-scan' "$SG" && grep -q 'osxkeychain' "$SG" && grep -q 'finds the hook with no HOME' "$W/A1.log" && ! grep -q WARNING "$W/A1.log" \
-   && [ "$(env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$SG" $BREW config --show-origin --get-all hook.ggscan.command | grep -c "^file:$SG")" = 1 ] \
-   && [ "$REALSHA" = "$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)" ]; then ok "A1 ($V) apply-user --system-gits writes event+command into the git's own system file (credential line kept), the env -i HOME=/nonexistent check finds it, the real $REALSYS unchanged"
+# round 3 (5 Dec 2026): since round 8 apply-user writes only the EVENT into the system file; the command is forced by the environment (no config file holds it)
+if [ "$RC" -eq 0 ] && grep -q 'hook.ggscan.event\|event = pre-push' "$SG" && ! grep -q 'command\|ggshield-prepush-scan' "$SG" && grep -q 'osxkeychain' "$SG" && grep -q 'no config file holds hook.ggscan.command' "$W/A1.log" && ! grep -q WARNING "$W/A1.log" \
+   && [ "$(env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$SG" $BREW config --show-origin --get-all hook.ggscan.event | grep -c "^file:$SG")" = 1 ] \
+   && [ "$REALSHA" = "$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)" ]; then ok "A1 ($V) apply-user --system-gits writes the event (no command, round 8) into the git's own system file (credential line kept), the env -i HOME=/nonexistent check finds it, the real $REALSYS unchanged"
 else bad "A1 ($V) system-gits write/check (rc=$RC: $(tr '\n' ' ' < "$W/A1.log" | cut -c1-140))"; fi
 fi
 if want A2; then   # A: the point of it: with HOME gone and no forced folder, Homebrew git (own system file only) runs the scan
 mkhome hA2; sysgc_row_setup A2; mkdir -p "$W/a2prefix"; printf '#!/bin/sh\necho scan >> "$SCANLOG"\nexit 0\n' > "$W/a2prefix/ggshield-prepush-scan"; chmod 755 "$W/a2prefix/ggshield-prepush-scan"
 sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A2.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
-if [ "$RC" -eq 0 ] && [ "$got10" = 1 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced folder, only its own system file: 1 scan"
+# round 3: round 8 moved the command into the forced environment, so a Homebrew git with HOME gone and NO forced env has the event but no command and does not scan: 0 (accepted by the round-8 ruling)
+if [ "$RC" -eq 0 ] && [ "$got10" = 0 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (event, no command): 0 scans (round 8 design)"
 else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s) (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
 fi
 if want A3; then   # A: undo removes it (the rest kept); a git whose system config is not read back only WARNS (rc 0)
@@ -173,7 +175,7 @@ had=$(grep -c ggscan "$SG")
 sh "$TREE/undo-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A3b.log" 2>&1; URC=$?
 printf '#!/bin/sh\nexit 0\n' > "$W/fakegit"; chmod 755 "$W/fakegit"
 mkhome hA3w; sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$W/fakegit" >"$W/A3c.log" 2>&1; WRC=$?
-if [ "$had" -ge 1 ] && [ "$URC" -eq 0 ] && ! grep -q ggscan "$SG" && grep -q osxkeychain "$SG" && [ "$WRC" -eq 0 ] && grep -q 'WARNING: .*fakegit does not find' "$W/A3c.log"; then ok "A3 ($V) undo-user removes hook.ggscan from the system file (credential kept); a git that does not read it back gives a WARNING and rc 0"
+if [ "$had" -ge 1 ] && [ "$URC" -eq 0 ] && ! grep -q ggscan "$SG" && grep -q osxkeychain "$SG" && [ "$WRC" -eq 0 ] && grep -q 'WARNING: .*fakegit: with the forced environment' "$W/A3c.log"; then ok "A3 ($V) undo-user removes hook.ggscan from the system file (credential kept); a git that does not read it back gives a WARNING and rc 0"
 else bad "A3 ($V) undo/warn (had=$had undo rc=$URC warn rc=$WRC: $(tr '\n' ' ' < "$W/A3c.log" | cut -c1-100))"; fi
 fi
 if want C; then   # C: the header text parses and each clause is true for both gits

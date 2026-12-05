@@ -5,6 +5,7 @@ l ggshield-hookchain fsmonitor-watchman
 f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-hookchain
 f 50b517856902e3f328d19d3dc67eb59afd541cb9c4528527f85a0e623baf7c00 x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
+f 57704a6f10cfd41360cfe31e8b8848d14d76accc4a33e41f29e85559ef649954 x ggshield-hooks-drift.sh
 f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 467b5f095f99ae7bcc91948070a864afae410d562f7d7ebee5890d9c73ca1484 - ggshield-precheck.py

@@ -27,7 +27,7 @@ ONLY=${ONLY:-}
 want() { [ -z "$ONLY" ] || case " $ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 GITPATH=/opt/homebrew/bin:/usr/bin:/bin
 g() { env -i PATH=$GITPATH HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git "$@"; }
-BREW=/opt/homebrew/etc/gitconfig; BREWSHA=a968ad7fcf11e792afba1256baaae1649bd6ce89bdb8f04572e780f940ab9392
+BREW=/opt/homebrew/etc/gitconfig; BREWSHA=$(shasum -a 256 < "$BREW" | cut -d" " -f1)   # round 3: taken at the start (it was a pinned sha that went stale when the live file changed); the guard asks that the suite did not touch it
 nogrep() { ! grep -q "$1" "$2"; }   # PATTERN FILE: the text is not in the file
 guard() { [ "$(shasum -a 256 < "$BREW" | cut -d' ' -f1)" = "$BREWSHA" ]; }
 guard && ok "GUARD-pre ($V) real $BREW sha unchanged" || { bad "GUARD-pre ($V) real $BREW sha CHANGED"; exit 1; }

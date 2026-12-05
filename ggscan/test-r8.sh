@@ -21,12 +21,9 @@ W=${2:-/tmp/qd-scratch/prepush-r8/t-$V}
 pass=0; fail=0
 ok() { pass=$((pass+1)); echo "PASS $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-OLDHOME=${INPUTS:-/tmp/qd-scratch/prepush-r8/inputs}
-# the fake home is built from READ-ONLY copies of the live r6-shaped files (never written back): .zshenv, the launchd plist, .gitconfig
-if [ ! -f "$OLDHOME/zshenv.orig" ]; then
-    mkdir -p "$OLDHOME/fakehome" && cp -p "$HOME/.zshenv" "$OLDHOME/zshenv.orig" && cp -p "$HOME/.gitconfig" "$OLDHOME/gitconfig.orig" &&
-        sed "s|$HOME|$OLDHOME/fakehome|g" "$HOME/Library/LaunchAgents/dev.runcove.git-hookspath.plist" > "$OLDHOME/plist.orig" || { echo "cannot build the fake home inputs" >&2; exit 2; }
-fi
+OLDHOME=${INPUTS:-/tmp/qd-scratch/ggscan/inputs-r6}
+# the fake home is built from the r6-shaped fixtures kept beside this script (round 3: no longer from the live files, which are not r6-shaped any more)
+[ -f "$OLDHOME/zshenv.orig" ] || sh "$SRC/fixtures-r6/make-inputs.sh" "$OLDHOME" || { echo "cannot build the fake home inputs" >&2; exit 2; }
 mkhome() { # NAME -> $H : a fake home like the live one
     H=$W/$1; mkdir -p "$H/Library/LaunchAgents" "$H/Library/Application Support/ggshield"
     cp -p "$OLDHOME/zshenv.orig" "$H/.zshenv"; sed "s|$OLDHOME/fakehome|$H|g" "$OLDHOME/plist.orig" > "$H/Library/LaunchAgents/dev.runcove.git-hookspath.plist"; cp -p "$OLDHOME/gitconfig.orig" "$H/.gitconfig"

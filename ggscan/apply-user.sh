@@ -24,6 +24,11 @@
 # --git-env (repeatable, TEST ONLY) adds NAME=VALUE (e.g. GIT_CONFIG_SYSTEM=<scratch file>) to the write and the check.
 # --render OUTDIR writes the NEW versions of the three files into OUTDIR (zshenv.r7, git-hookspath.plist.r7, gitconfig.r7, and
 # zshenv-guard.r7, the guard block alone) and changes nothing live. undo-user.sh is the reverse.
+# Notes (round 3, 5 Dec 2026):
+#   - A launchd plist in the round-1 shape (GIT_CONFIG_COUNT 2) is REFUSED, not upgraded: the script only adds the forced scan command to a plist with COUNT 1 and one VALUE_0 naming the folder
+#     (see the sys.exit "is not in a form this script can add the forced scan command to"). Put the agent back to the COUNT 1 shape first, or write the COUNT 5 plist by hand.
+#   - Apple's git (2.54.0 Apple Git-157, /usr/bin/git) honours hook.<name>.enabled=false but IGNORES hook.<event>.enabled (measured 5 Dec 2026: hook.pre-push.enabled=false still ran the config hook), so the
+#     forced hook.pre-push.enabled=true entry is a guard for other gits (Homebrew) only; the drift script still requires it.
 set -u
 PREFIX=/usr/local/libexec/ggshield-git-hooks
 HOME_DIR=${HOME:-}

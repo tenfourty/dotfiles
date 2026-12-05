@@ -16,7 +16,8 @@
 #      reading. The sha-256 pin on this script therefore covers the whole tree, and nothing the user can write is read after the check.
 #   1. refuses unless every existing parent of PREFIX is a real directory, owned by root, not group- or other-writable, no ACL;
 #   2. builds PREFIX.new.<pid> from the checked copy (root:wheel; 0755 when the file has an exec bit, else 0644; symlinks recreated),
-#      checks the staged copy against the manifest;
+#      writes ggshield-pinned-manifest beside them (round 3, 5 Dec 2026: the f and l lines of the manifest below, root:wheel 0644: the pin the
+#      root-owned drift script ggshield-hooks-drift.sh checks itself and the folder against), checks the staged copy against the manifest;
 #   3. runs files/ggshield-hookchain-test.sh against the staged folder AS THE INVOKING USER (never as root);
 #   4. swaps it into PREFIX (the previous PREFIX, if any, is kept as PREFIX.old.<pid> until step 5 passes);
 #   5. re-runs the same tests against the installed PREFIX, then removes PREFIX.old.<pid>; on failure swaps the old one back;
@@ -60,6 +61,7 @@ l ggshield-hookchain fsmonitor-watchman
 f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-hookchain
 f 50b517856902e3f328d19d3dc67eb59afd541cb9c4528527f85a0e623baf7c00 x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
+f 57704a6f10cfd41360cfe31e8b8848d14d76accc4a33e41f29e85559ef649954 x ggshield-hooks-drift.sh
 f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 467b5f095f99ae7bcc91948070a864afae410d562f7d7ebee5890d9c73ca1484 - ggshield-precheck.py
@@ -93,9 +95,19 @@ a ffa40656f9aef295b29b5fd8390229b04927968b4aa9984a4b65b54c85c06165 apply-user.sh
 # MANIFEST-END
 MANIFEST_EOF
 }
-# one line per difference between the folder DIR and the manifest's files/ entries; nothing printed = identical
-manifest_problems() { # DIR
-    d=$1
+PINNAME=ggshield-pinned-manifest   # round 3: written by this script from the manifest above, never copied from the source tree
+pin_content() { manifest | awk '$1=="f" || $1=="l"'; }
+# one line per difference between the folder DIR and the manifest's files/ entries; nothing printed = identical.
+# With the second argument `pin` (the staged and the installed folder) the folder must also hold PINNAME, exactly pin_content, a plain file.
+manifest_problems() { # DIR [pin]
+    d=$1; withpin=${2:-}
+    if [ "$withpin" = pin ]; then
+        if [ -L "$d/$PINNAME" ] || [ ! -f "$d/$PINNAME" ]; then echo "missing or not a regular file: $PINNAME"
+        else
+            [ "$(shasum -a 256 < "$d/$PINNAME" | cut -d' ' -f1)" = "$(pin_content | shasum -a 256 | cut -d' ' -f1)" ] || echo "content differs: $PINNAME"
+            [ ! -x "$d/$PINNAME" ] || echo "executable bit differs: $PINNAME"
+        fi
+    fi
     manifest | while read -r kind a b c; do
         case $kind in
         f) p=$d/$c
@@ -109,12 +121,14 @@ manifest_problems() { # DIR
         esac
     done
     ls -A "$d" | while IFS= read -r n; do
+        [ "$withpin" = pin ] && [ "$n" = "$PINNAME" ] && continue
         manifest | N=$n awk '($1=="f"&&$4==ENVIRON["N"])||($1=="l"&&$3==ENVIRON["N"]){f=1} END{exit !f}' || echo "extra entry: $n"
     done
     # round 9: a name with a newline splits into pieces in the loop above (the pieces can be manifest names); count entries with
     # find -print0 (one NUL per entry) and compare with the manifest's f and l lines
     _have=$(find "$d" -mindepth 1 -maxdepth 1 -print0 | tr -cd '\0' | wc -c | tr -d ' ')
     _want=$(manifest | awk '$1=="f"||$1=="l"' | wc -l | tr -d ' ')
+    [ "$withpin" = pin ] && _want=$((_want + 1))
     [ "$_have" = "$_want" ] || echo "extra entry: the folder holds $_have entries, the manifest lists $_want (a name with a newline, or an extra or missing entry)"
 }
 apply_ok() { # the work dir's copy of apply-user.sh
@@ -280,7 +294,11 @@ for f in "$WORK"/files/*; do
         else install -m $mode "$f" "$STAGE/$n" || fail "cannot install $n"; fi
     fi
 done
-probs=$(manifest_problems "$STAGE")
+# round 3: the pin file the drift script reads, made here from the manifest this (pinned) script embeds, never taken from the user's tree
+pin_content > "$STAGE/$PINNAME" || fail "cannot write $PINNAME"
+chmod 644 "$STAGE/$PINNAME" || fail "chmod $PINNAME"
+[ "$ROOTMODE" -eq 1 ] && { chown root:wheel "$STAGE/$PINNAME" || fail "chown $PINNAME"; }
+probs=$(manifest_problems "$STAGE" pin)
 [ -z "$probs" ] || { printf '%s\n' "$probs" | sed 's/^/  /' >&2; fail "the staged copy does not match the manifest"; }
 for l in "$STAGE"/*; do [ -L "$l" ] && [ ! -e "$l" ] && fail "dangling link $(basename "$l")"; done
 

@@ -5,15 +5,15 @@
 # The harness gives a script BOTH the old interface (GGDRIFT_TEST=1 and GGDRIFT_LAUNCHD_*) and the current one (--test, GGDRIFT_L_*), so an
 # older copy can be run for the fail-before list; the current script must ignore the environment form.
 HERE=$(cd "$(dirname "$0")" && pwd -P); SRC=$HERE/..
-SCRIPT=${DRIFT_SCRIPT:-$HERE/ggshield-hooks-drift.sh}
+SCRIPT=${DRIFT_SCRIPT:-$SRC/files/ggshield-hooks-drift.sh}   # round 3: the script lives in files/ (root-owned beside the hooks after install)
 # Safety: a script that ignores --test would run for real (and post to Slack). Only a script that knows the flag, or one explicitly
 # marked as the old environment-mode interface (DRIFT_ENVMODE=1: the harness then sets GGDRIFT_TEST=1 and every path), may be tested.
 if [ -n "${DRIFT_SCRIPT:-}" ] && ! grep -q -- '--test' "$SCRIPT" && [ "${DRIFT_ENVMODE:-}" != 1 ]; then echo "refusing: $SCRIPT does not know --test (set DRIFT_ENVMODE=1 for the old interface)"; exit 2; fi
-T=/tmp/qd-scratch/ggscan/t; ok=0; bad=0
+T=${DRIFT_T:-/tmp/qd-scratch/ggscan/r3/t}; ok=0; bad=0
 chk() { if [ "$1" = "$2" ]; then ok=$((ok+1)); echo "PASS $3"; else bad=$((bad+1)); echo "FAIL $3 (got $1, want $2)"; fi; }
 fresh() { # $T/root (a copy of the pin), $T/home, $T/state, a qd stub that logs its arguments, a second git with its own system config
-    chmod -RN /tmp/qd-scratch/ggscan/t 2>/dev/null
-    rm -rf /tmp/qd-scratch/ggscan/t; mkdir -p "$T/home" "$T/state" "$T/bin" "$T/root" || exit 2
+    chmod -RN "$T" 2>/dev/null
+    rm -rf "$T"; mkdir -p "$T/home" "$T/state" "$T/bin" "$T/root" || exit 2
     chmod 755 "$T/root"
     while read -r kind a b c; do
         case $kind in
@@ -68,7 +68,7 @@ alarm "exec bit lost" 'chmod 644 "$T/root/ggshield-hookchain"' 'mode is 644, pin
 alarm "extra file" 'echo x > "$T/root/pre-push.old"' 'extra entry'
 alarm "missing file" 'rm "$T/root/ggshield-precheck.py"' 'ggshield-precheck.py: missing'
 alarm "missing symlink" 'rm "$T/root/pre-commit"' 'pre-commit: missing'
-alarm "folder missing" 'rm -rf /tmp/qd-scratch/ggscan/t/root' 'missing or not a real directory'
+alarm "folder missing" 'rm -rf "$T/root"' 'missing or not a real directory'
 alarm "wrong launchd hooksPath" 'L_VAL0=/Users/x/old-hooks' 'core.hooksPath'
 alarm "wrong plist" 'echo nothing > "$T/home/hookspath.plist"' 'does not name'
 alarm "wrong global hooksPath" 'sed -i "" "s|hooksPath = .*|hooksPath = /old|" "$T/home/.gitconfig"' 'core.hooksPath'
@@ -78,14 +78,14 @@ alarm "config hook wrong command (a file copy that differs)" 'printf "[hook \"gg
 # ---- security round 1, blocker 1: test mode cannot come from the environment
 # These three rows start the script WITHOUT a working --test (a copy that ignores flags would run for real and post to Slack): never against DRIFT_SCRIPT.
 if [ -z "${DRIFT_SCRIPT:-}" ]; then
-fresh; n=$(cd / && GGDRIFT_TEST=1 GGDRIFT_ROOT=/tmp/x GGDRIFT_STATE=/tmp/y GGDRIFT_QD=/tmp/z GGDRIFT_PLIST=/tmp/p GGDRIFT_HOME=/tmp/h GGDRIFT_MANIFEST=/tmp/m GGDRIFT_TIMEOUT=/tmp/t HOME=/tmp/qd-scratch/ggscan/t/home /usr/bin/timeout 60 sh "$SCRIPT" --print-config </dev/null 2>&1)
+fresh; n=$(cd / && GGDRIFT_TEST=1 GGDRIFT_ROOT=/tmp/x GGDRIFT_STATE=/tmp/y GGDRIFT_QD=/tmp/z GGDRIFT_PLIST=/tmp/p GGDRIFT_HOME=/tmp/h GGDRIFT_MANIFEST=/tmp/m GGDRIFT_TIMEOUT=/tmp/t HOME="$T/home" /usr/bin/timeout 60 sh "$SCRIPT" --print-config </dev/null 2>&1)
 case $n in "test=0 root=/usr/local/libexec/ggshield-git-hooks state=/Users/"*"/.local/state/ggshield-hooks-drift "*) r=0 ;; *) r=1 ;; esac
 chk $r 0 "env GGDRIFT_* with no flag: real paths, HOME ignored ($n)"
-n=$(cd / && GGDRIFT_ROOT=/tmp/x GGDRIFT_STATE=/tmp/qd-scratch/ggscan/t/state GGDRIFT_QD=/tmp/z GGDRIFT_PLIST=/tmp/p GGDRIFT_HOME=/tmp/h /usr/bin/timeout 60 sh "$SCRIPT" --test --print-config </dev/null 2>&1)
+n=$(cd / && GGDRIFT_ROOT=/tmp/x GGDRIFT_STATE="$T/state" GGDRIFT_QD=/tmp/z GGDRIFT_PLIST=/tmp/p GGDRIFT_HOME=/tmp/h /usr/bin/timeout 60 sh "$SCRIPT" --test --print-config </dev/null 2>&1)
 case $n in "test=1 root=/tmp/x "*) r=0 ;; *) r=1 ;; esac; chk $r 0 "the --test flag is what turns it on ($n)"
 fi
-plutil -extract ProgramArguments json -o - "$HERE/dev.runcove.ggshield-hooks-drift.plist" | sed "s,\\\\/,/,g" | grep -q '^\["/usr/bin/env","-i","HOME=/Users/jeremy.brown","/bin/sh","/Users/jeremy.brown/.local/share/ggshield-hooks-src/drift/ggshield-hooks-drift.sh"\]$'
-chk $? 0 "plist runs the script under env -i HOME=... with no argument"
+plutil -extract ProgramArguments json -o - "$HERE/dev.runcove.ggshield-hooks-drift.plist" | sed "s,\\\\/,/,g" | grep -q '^\["/usr/bin/env","-i","HOME=/Users/jeremy.brown","/bin/sh","/usr/local/libexec/ggshield-git-hooks/ggshield-hooks-drift.sh"\]$'
+chk $? 0 "round 3: plist runs the ROOT-OWNED copy under env -i HOME=... with no argument"
 # ---- blocker 2: the forced config is proved by git, not by a grep
 alarm "launchd COUNT 0" 'LCOUNT=0' 'COUNT is 0'
 alarm "launchd COUNT unset" 'LCOUNT=' 'not forced'
@@ -110,7 +110,7 @@ fresh; printf "[hook \"ggscan\"]\n\tenabled = false\n" > "$T/sys2"; rc=$(run); c
 alarm "second git's system config points the hook elsewhere" 'printf "[hook \"ggscan\"]\n\tcommand = /bin/true\n" > "$T/sys2"' 'git2: hook.ggscan.command differs'
 # ---- the pin: no manifest, and the alert behaviour
 fresh; rc=$(cd / && GGDRIFT_MANIFEST="$T/none" GGDRIFT_TEST=1 GGDRIFT_ROOT="$T/root" GGDRIFT_STATE="$T/state" GGDRIFT_QD="$T/bin/qd" GGDRIFT_PLIST="$T/home/hookspath.plist" GGDRIFT_HOME="$T/home" GGDRIFT_L_GIT_CONFIG_COUNT=1 GGDRIFT_L_GIT_CONFIG_KEY_0=core.hooksPath GGDRIFT_L_GIT_CONFIG_VALUE_0="$T/root" /usr/bin/timeout 120 sh "$SCRIPT" --test </dev/null > "$T/out" 2>&1; echo $?)
-chk "$rc" 1 "no manifest: rc 1"; grep -q 'no pinned manifest' "$T/out"; chk $? 0 "no manifest: says the check cannot run"
+chk "$rc" 3 "no manifest: rc 3 (round 3: the self-check refuses)"; grep -q 'REFUSED to run: no pin file' "$T/out"; chk $? 0 "no manifest: says it refused"
 fresh; echo "# x" >> "$T/root/ggshield-hookchain.sh"; run >/dev/null; run >/dev/null; chk "$(posts)" 1 "same drift twice: posted once"
 chmod 664 "$T/root/ggshield-judge.py"; run >/dev/null; chk "$(posts)" 2 "new finding: posted again"
 fresh; touch "$T/qdfail"; echo "# x" >> "$T/root/ggshield-hookchain.sh"; run >/dev/null
@@ -332,7 +332,9 @@ alarm "round 8: the plist still sets COUNT 1" 'sed -i "" "s|GIT_CONFIG_COUNT 5;|
 alarm "round 8: the plist lacks KEY_1" 'sed -i "" "s|GIT_CONFIG_KEY_1 hook.ggscan.command;|GIT_CONFIG_KEY_1 core.editor;|" "$T/home/hookspath.plist"' 'does not set GIT_CONFIG_KEY_1'
 alarm "round 8: the plist's VALUE_1 names another path" 'sed -i "" "s|GIT_CONFIG_VALUE_1 \"[^\"]*\"|GIT_CONFIG_VALUE_1 \"/bin/true\"|" "$T/home/hookspath.plist"' 'does not set GIT_CONFIG_VALUE_1'
 alarm "round 8: KEY_1 forced but not hook.ggscan.command (launchd)" 'L_KEY1=core.editor L_VAL1=vim' 'KEY_1 is core.…editor, value not shown'
-fresh; L_KEY0=hook.ggscan.command L_VAL0=$T/root/ggshield-prepush-scan L_KEY1=core.hooksPath L_VAL1=$T/root; zshenv hook.ggscan.command "$T/root/ggshield-prepush-scan" "export GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=$T/root"; rc=$(run); chk "$rc" 0 "round 8: the two forced keys in the other order: clean"
+# round 3 (5 Dec 2026): this row said "clean" in round 8, when the order of the two forced keys did not matter. The forced values are now compared in launchd's order
+# (security's ask 2), so the swapped order is drift: the zsh probes say the entries are not exactly the five, in that order.
+alarm "round 3: the two forced keys in the other order (was clean in round 8, now drift: launchd's order is the rule)" 'L_KEY0=hook.ggscan.command L_VAL0=$T/root/ggshield-prepush-scan L_KEY1=core.hooksPath L_VAL1=$T/root; zshenv hook.ggscan.command "$T/root/ggshield-prepush-scan" "export GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=$T/root"' 'not exactly the five forced entries'
 # ---- round 9 (5 Dec 2026, security's round-1 blocker): the event, enabled and hook.pre-push.enabled are forced too, so no file can switch the scan off
 fresh; rc=$(run); chk "$rc" 0 "round 9: five forced keys (launchd, zshenv, plist) and a hostile repo: clean"
 chk "$(grep -c DRIFT "$T/out")" 0 "round 9: the clean run reports no finding"
@@ -366,4 +368,49 @@ for g in /usr/bin/git /opt/homebrew/bin/git; do
         chk "$(cd "$H" && env -i HOME="$T/home" $FE "$g" config --get "${kv% *}")" "${kv#* }" "round 9: $g hostile repo, forced: ${kv% *} is the forced value"
     done
 done
+# ---- round 3: the root pin (5 Dec 2026, security). The pin and this script sit in the root folder; the script checks itself against the pin first.
+refused() { # NAME, setup command, expected text: rc 3, REFUSED, the text, ONE alert, no drift marker, no other check ran
+    fresh; eval "$2"; rc=$(run)
+    chk "$rc" 3 "$1: rc 3"
+    grep -q 'REFUSED to run' "$T/out"; chk $? 0 "$1: says REFUSED"
+    grep -q "$3" "$T/out"; chk $? 0 "$1: names it ($3)"
+    chk "$(posts)" 1 "$1: one alert"
+    [ ! -f "$T/state/drift" ]; chk $? 0 "$1: no drift marker (nothing else was checked)"
+    run >/dev/null; chk "$(posts)" 1 "$1: refused twice, alerted once"
+}
+fresh; rc=$(run); chk "$rc" 0 "round 3: the script under test is the one the pin names (sha $(shasum -a 256 < "$SCRIPT" | cut -c1-12)): clean"
+if [ -z "${DRIFT_SCRIPT:-}" ]; then
+refused "round 3: a changed copy of the script" 'cp "$SCRIPT" "$T/changed.sh"; echo "# x" >> "$T/changed.sh"; SCRIPT_KEEP=$SCRIPT; SCRIPT=$T/changed.sh' "this script's sha-256 is"
+SCRIPT=${DRIFT_SCRIPT:-$SRC/files/ggshield-hooks-drift.sh}
+fi
+refused "round 3: the pin has no line for the script" 'grep -v " ggshield-hooks-drift.sh$" "$HERE/pinned-manifest" > "$T/pin3"; MAN=$T/pin3' 'the pin has no line for ggshield-hooks-drift.sh'
+refused "round 3: the pin names another hash for the script" 'sed "s/^f [0-9a-f]* \(.\) ggshield-hooks-drift.sh$/f 0000000000000000000000000000000000000000000000000000000000000000 \1 ggshield-hooks-drift.sh/" "$HERE/pinned-manifest" > "$T/pin3"; MAN=$T/pin3' 'the root-owned pin says 0000'
+refused "round 3: the pin lists the script twice" 'cp "$HERE/pinned-manifest" "$T/pin3"; grep " ggshield-hooks-drift.sh$" "$HERE/pinned-manifest" >> "$T/pin3"; MAN=$T/pin3' 'more than one line'
+refused "round 3: the pin is group-writable" 'cp "$HERE/pinned-manifest" "$T/pin3"; chmod 664 "$T/pin3"; MAN=$T/pin3' 'group- or other-writable'
+refused "round 3: the pin is a symlink" 'ln -s "$HERE/pinned-manifest" "$T/pin3"; MAN=$T/pin3' 'no pin file'
+refused "round 3: the pin has an ACL entry" 'cp "$HERE/pinned-manifest" "$T/pin3"; chmod +a "everyone deny delete" "$T/pin3"; MAN=$T/pin3' 'has an ACL entry'
+# the pin file inside the folder: allowed by name, held to 0644 and a plain file
+fresh; cp "$HERE/pinned-manifest" "$T/root/ggshield-pinned-manifest"; chmod 644 "$T/root/ggshield-pinned-manifest"; rc=$(run); chk "$rc" 0 "round 3: ggshield-pinned-manifest 0644 in the folder: clean (not an extra entry)"
+alarm "round 3: the pin file in the folder is group-writable" 'cp "$HERE/pinned-manifest" "$T/root/ggshield-pinned-manifest"; chmod 664 "$T/root/ggshield-pinned-manifest"' 'ggshield-pinned-manifest'
+alarm "round 3: the pin file in the folder is a symlink" 'ln -s "$HERE/pinned-manifest" "$T/root/ggshield-pinned-manifest"' 'ggshield-pinned-manifest: not a regular file'
+alarm "round 3: another extra file next to the pin file" 'cp "$HERE/pinned-manifest" "$T/root/ggshield-pinned-manifest"; chmod 644 "$T/root/ggshield-pinned-manifest"; echo x > "$T/root/ggshield-pinned-manifest.old"' 'ggshield-pinned-manifest.old: not in the pin'
+alarm "round 3: the root copy of the script is tampered (the folder check sees it too)" 'echo "# x" >> "$T/root/ggshield-hooks-drift.sh"' 'ggshield-hooks-drift.sh: sha-256'
+alarm "round 3: the root copy of the script lost its exec bit" 'chmod 644 "$T/root/ggshield-hooks-drift.sh"' 'ggshield-hooks-drift.sh: mode is 644, pinned 755'
+# ---- round 3: the scrubbed-launcher row (a zsh that gets GIT_CONFIG_COUNT and VALUE_0..4 but no KEY_*)
+zshenv_norepair() { # the shape of the 5 Dec incident: forces the five pairs only when no COUNT is set, so a launcher-scrubbed start is left without KEYs
+    printf '_ggh="%s"
+if [ -z "${GIT_CONFIG_COUNT-}" ]; then export GIT_CONFIG_COUNT=5 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=%s GIT_CONFIG_KEY_1=hook.ggscan.command GIT_CONFIG_VALUE_1=%s/ggshield-prepush-scan GIT_CONFIG_KEY_2=hook.ggscan.event GIT_CONFIG_VALUE_2=pre-push GIT_CONFIG_KEY_3=hook.ggscan.enabled GIT_CONFIG_VALUE_3=true GIT_CONFIG_KEY_4=hook.pre-push.enabled GIT_CONFIG_VALUE_4=true; fi
+' "$T/root" "$T/root" "$T/root" > "$T/home/.zshenv"
+}
+zshenv_count6() { # repairs the five keys, then appends a sixth entry only in a scrubbed start (COUNT 6)
+    { printf '_ggs=${GIT_CONFIG_KEY_0+set}
+'; cat "$T/home/.zshenv"; printf '[ -z "$_ggs" ] && export GIT_CONFIG_COUNT=6 GIT_CONFIG_KEY_5=core.editor GIT_CONFIG_VALUE_5=vim
+'; } > "$T/home/.zshenv.n" && mv -f "$T/home/.zshenv.n" "$T/home/.zshenv"
+}
+fresh; rc=$(run); chk "$rc" 0 "round 3: scrubbed-launcher probe, fixture .zshenv exports all keys: clean"
+alarm "round 3: .zshenv that does not repair scrubbed KEYs" 'zshenv_norepair' 'zsh scrubbed-launcher -c'
+grep -q 'zsh -c (reads' "$T/out"; chk $? 1 "round 3: ... only the scrubbed-launcher probe says so (the clean-start probe is clean)"
+grep -q 'git does not work there' "$T/out"; chk $? 0 "round 3: ... git itself fails there (missing config key), and the finding says so"
+alarm "round 3: .zshenv that turns the scrubbed environment into COUNT 6" 'zshenv core.hooksPath "$T/root"; zshenv_count6' 'zsh scrubbed-launcher -c (reads'
+grep -q 'not exactly the five forced entries' "$T/out"; chk $? 0 "round 3: ... the finding says the entries are not exactly the five"
 echo "== $ok PASS, $bad FAIL"; [ "$bad" -eq 0 ]

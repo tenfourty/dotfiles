@@ -97,10 +97,10 @@ SYSFAIL=0
 for g in $SYSGITS; do
     if [ -x "$g" ]; then
         env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --remove-section hook.ggscan 2>/dev/null
-        gerr=$(LC_ALL=C env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --get hook.ggscan.command 2>&1 >/dev/null); rc=$?
+        gerr=$(LC_ALL=C env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --get hook.ggscan.event 2>&1 >/dev/null); rc=$?   # round 3 (5 Dec 2026): the event is what the system file holds since round 8 (the command is forced by env), so it is the line that proves the section is gone
         case $gerr in *"unable to access"*) rc=99 ;; esac   # round 12: git says rc 1 for a file it cannot open; round 13: LC_ALL=C keeps that text English
         if [ "$rc" -eq 1 ]; then
-            echo "undo-user.sh: hook.ggscan removed from the system config of $g (checked: hook.ggscan.command is gone)"
+            echo "undo-user.sh: hook.ggscan removed from the system config of $g (checked: hook.ggscan.event is gone)"
         elif [ "$rc" -eq 99 ]; then
             echo "undo-user.sh: the system config of $g could not be read (check rc 99: git cannot open the file, so it is not known whether hook.ggscan is still there). Fix the file's permissions, or remove the section by hand: $g config --system --remove-section hook.ggscan" >&2
             SYSFAIL=1
