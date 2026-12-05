@@ -414,4 +414,18 @@ grep -q 'zsh -c (reads' "$T/out"; chk $? 1 "round 3: ... only the scrubbed-launc
 grep -q 'git does not work there' "$T/out"; chk $? 0 "round 3: ... git itself fails there (missing config key), and the finding says so"
 alarm "round 3: .zshenv that turns the scrubbed environment into COUNT 6" 'zshenv core.hooksPath "$T/root"; zshenv_count6' 'zsh scrubbed-launcher -c (reads'
 grep -q 'not exactly the five forced entries' "$T/out"; chk $? 0 "round 3: ... the finding says the entries are not exactly the five"
+# ---- round 6 review (security, 2 Dec), checked again 5 Dec 2026
+# 1. an include path holding a newline would be split into two paths and escape the walk: a finding of its own
+alarm "includeIf path holding a newline" 'printf "[includeIf \"gitdir:/nonexistent/\"]\n\tpath = a\\\\nb\n" >> "$T/home/.gitconfig"' 'holds a newline'
+alarm "include path with a newline whose second line is a real file that disables the hook" 'printf "[hook \"ggscan\"]\n\tenabled = false\n" > "$T/home/inc9.inc"; printf "[includeIf \"gitdir:/nonexistent/\"]\n\tpath = x\\\\n%s/home/inc9.inc\n" "$T" >> "$T/home/.gitconfig"' 'holds a newline'
+fresh; printf '[includeIf "gitdir:/nonexistent/"]\n\tpath = %s/home/ok.inc\n' "$T" >> "$T/home/.gitconfig"; : > "$T/home/ok.inc"; rc=$(run); chk "$rc" 0 "an ordinary include path (no newline): clean"
+# 2. abbreviated and quoted options in an alias
+alarm "alias with an abbreviated --no-veri" 'ali "zzab = push --no-veri"' 'alias alias.…zzab'
+alarm "alias with a quoted --no-verify" 'ali "zzqv = push \\\"--no-verify\\\""' 'alias alias.…zzqv'
+alarm "alias with a quoted -c" 'ali "zzqc = \\\"-c\\\" include.path=/x push"' 'alias alias.…zzqc'
+alarm "alias with a backslash inside --no-verify" 'ali "zzbs = push --no-ver\\\\ify"' 'alias alias.…zzbs'
+# 3. a start-up file's background child must not hang the probe: the check still ends with a verdict, well before the child does
+fresh; echo 'nohup sleep 45 &' > "$T/home/.zshrc"; t0=$(date +%s); rc=$(run); t1=$(date +%s)
+chk "$rc" 0 "a .zshrc that leaves a background child (nohup sleep 45 &): the check ends with a verdict (clean)"
+[ $((t1 - t0)) -lt 40 ]; chk $? 0 "... and does not wait for the child ($((t1 - t0)) s, the child sleeps 45)"
 echo "== $ok PASS, $bad FAIL"; [ "$bad" -eq 0 ]

@@ -135,8 +135,9 @@ if [ "$PRINT" -eq 1 ]; then echo "test=$TEST root=$ROOT state=$STATE qd=$QD home
 mkdir -p "$STATE" || die "cannot make $STATE"
 F=$(mktemp "$STATE/findings.XXXXXX") || die "cannot make a temp file in $STATE"
 INCN=$(mktemp "$STATE/incn.XXXXXX") || die "cannot make a temp file in $STATE"
+ZF=$(mktemp "$STATE/zprobe.XXXXXX") || die "cannot make a temp file in $STATE"
 EF=; FEF=; RP=; RH=
-trap 'rm -f "$F" "$EF" "$FEF" "$INCN"; [ -z "$RP" ] || rm -r -f "$RP"; [ -z "$RH" ] || rm -r -f "$RH"' EXIT
+trap 'rm -f "$F" "$EF" "$FEF" "$INCN" "$ZF"; [ -z "$RP" ] || rm -r -f "$RP"; [ -z "$RH" ] || rm -r -f "$RH"' EXIT
 d() { printf '%s\n' "$*" >> "$F"; }
 [ -x "$TO" ] || d "check ran without time limits: no $TO"
 sha() { to 20 shasum -a 256 < "$1" 2>/dev/null | cut -d' ' -f1; }
@@ -326,9 +327,12 @@ ZENVX= # extra environment words for the next probe (the scrubbed-launcher probe
 ZS=$(printf '%s\n' "$ZS0" | sed "s/@@P@@/@@P${NONCE}@@/g") # every report line carries this run's random marker: a start-up file cannot print a ready-made clean report
 zprobe() { # LABEL [zsh options before -c]
     lab=$1; shift
-    zout=$(cd / && to "$ZB1" /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin TERM=dumb $ZENVX /bin/zsh "$@" -c "$ZS" </dev/null 2>/dev/null); zrc=$?
+    # Round 6 (security): the probe's output goes to a FILE, never a pipe. A start-up file that leaves a background child (`nohup sleep 600 &`) holds a pipe's
+    # write end open, so a $(...) read would wait for that child; with a file the read ends when zsh does. (The child itself is not killed: it is the user's.)
+    : > "$ZF" || die "cannot write the zsh probe's temp file"
+    (cd / && to "$ZB1" /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin TERM=dumb $ZENVX /bin/zsh "$@" -c "$ZS" </dev/null >"$ZF" 2>/dev/null); zrc=$?; zout=$(cat "$ZF")
     if [ "$zrc" -eq 124 ] || [ "$zrc" -eq 137 ]; then # a timeout is retried once with a longer budget (a loaded Mac is slow, not drifted)
-        zout=$(cd / && to "$ZB2" /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin TERM=dumb $ZENVX /bin/zsh "$@" -c "$ZS" </dev/null 2>/dev/null); zrc=$?
+        : > "$ZF"; (cd / && to "$ZB2" /usr/bin/env -i HOME="$GH" PATH=/usr/bin:/bin TERM=dumb $ZENVX /bin/zsh "$@" -c "$ZS" </dev/null >"$ZF" 2>/dev/null); zrc=$?; zout=$(cat "$ZF")
         if [ "$zrc" -eq 124 ] || [ "$zrc" -eq 137 ]; then # still no answer: ONE finding of its own, no other check of this probe, never clean
             d "zsh $lab probe inconclusive: timed out (load $(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'))"
             return
@@ -390,7 +394,9 @@ gcfg() { _g=$1; shift; (cd / && to 20 /usr/bin/env -i HOME="$GH" "$_g" "$@" </de
 badalias() { # VALUE: can this alias value switch the hook off or skip it?
     case $1 in '!'*) return 0 ;; esac
     case $(printf %s "$1" | tr 'A-Z' 'a-z') in *hookspath* | *hook.*) return 0 ;; esac
-    for w in $1; do case $w in -c* | --config-env* | --no-verify* | -n*) return 0 ;; esac; done
+    # quotes and backslashes are dropped first ("--no-verify", --no-ver\ify and '-c' are the same words to git's alias splitter), and
+    # --no-v is a prefix, since git accepts any unambiguous abbreviation of a long option (`push --no-veri` is `push --no-verify`)
+    for w in $(printf %s "$1" | tr -d '"'"'"'\\'); do case $w in -c* | --config-env* | --no-v* | -n*) return 0 ;; esac; done
     return 1
 }
 incfile() ( # FILE DEPTH GIT CHAIN TOP: read FILE (TOP=1: a file git itself reads, so only aliases and includes), then the files it names
@@ -428,6 +434,11 @@ ALEOF
         [ -n "$k" ] || continue
         vs=$(gcfg "$gg" config --file "$f" --no-includes --get-all "$k"); rc=$?
         [ "$rc" -eq 0 ] || { d "$gg: git could not read an include path of $(cap "$f") (exit $rc)"; continue; }
+        # a value holding a newline would be split into two paths by the line loop below and so escape the walk: read the same key with -z
+        # (one NUL per value) and compare the count with the lines seen; a difference is a finding and the key's values are not followed
+        nz=$(gcfg "$gg" config --file "$f" --no-includes --get-all -z "$k" | tr -cd '\000' | wc -c | tr -d ' ')
+        nlines=$(printf '%s\n' "$vs" | wc -l | tr -d ' ')
+        if [ "$nz" != "$nlines" ]; then d "$gg: an include path in $(cap "$f") holds a newline (or could not be counted): the walk cannot follow it"; continue; fi
         while IFS= read -r v; do
             case $v in
             '') continue ;;
