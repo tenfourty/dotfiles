@@ -86,7 +86,7 @@ fx_hide() { newrepo "$1"; echo base > "$D/b.txt"; commit B; REM=$(g -C "$D" rev-
     echo $SEC > "$D/s.txt"; commit S; SSHA=$(g -C "$D" rev-parse HEAD); g -C "$D" rm -q s.txt; echo clean > "$D/c.txt"; commit C; LOC=$(g -C "$D" rev-parse HEAD); }
 scan() { # ROW CWD [NAME=val ...]: the real scan run in CWD with the pushed ref line on stdin, the stub ggshield first on PATH; sets RC
     local row=$1 cwd=$2; shift 2
-    ( cd "$cwd" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    ( cd "$cwd" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         GIT_TERMINAL_PROMPT=0 R15LOG="$W/logs/$row" R15KEYS="$KEYS" "$@" sh "$TREE/files/ggshield-prepush-scan" origin "$URL" ) > "$W/logs/$row.out" 2>&1 </dev/null
     RC=$?; }
 ran() { [ -f "$W/logs/$1/env" ]; }
@@ -105,7 +105,7 @@ e2e() {
     local c=$1 gb=$2 sec=$3 gcg=${4:-/dev/null}; NPUSH=$((NPUSH+1)); T=$W/push$NPUSH; mkdir -p "$T"
     local hk=(-c core.hooksPath="$W/hooks")
     [ "$c" = cfgwt ] && hk=(-c core.hooksPath=/dev/null -c hook.ggscan.event=pre-push -c "hook.ggscan.command=$TREE/files/ggshield-prepush-scan")
-    pg() { env -i PATH="$STUB:$(dirname "$gb"):/usr/bin:/bin" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gcg" GIT_TERMINAL_PROMPT=0 R15LOG="$T/log" R15KEYS=color.ui \
+    pg() { env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$(dirname "$gb"):/usr/bin:/bin" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gcg" GIT_TERMINAL_PROMPT=0 R15LOG="$T/log" R15KEYS=color.ui \
         "$gb" "${hk[@]}" -c user.name=t -c user.email=t@t -c protocol.file.allow=always "$@"; }
     local off=; [ "$FMT" = sha256 ] && off=--object-format=sha256
     pg init -q --bare $off "$T/remote.git"; pg init -q -b main $off "$T/repo"; cd "$T/repo" || return 1; pg remote add origin "$T/remote.git"
@@ -135,7 +135,7 @@ tag() { case $1 in /usr/bin/git) echo apple ;; *) echo brew ;; esac; }
 # a clean one-commit push to a fresh bare repository, three ways of naming it. f3clean MODE GITBIN; sets RC, SAME
 f3clean() {
     local mode=$1 gb=$2 gcg=/dev/null ru="$W/f3-$mode-$(tag "$gb")/target.git" extra=() T=$W/f3-$mode-$(tag "$gb"); mkdir -p "$T"
-    pg() { env -i PATH="$STUB:$(dirname "$gb"):/usr/bin:/bin" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$gcg GIT_TERMINAL_PROMPT=0 R15LOG="$T/log" R15KEYS=color.ui \
+    pg() { env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$(dirname "$gb"):/usr/bin:/bin" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$gcg GIT_TERMINAL_PROMPT=0 R15LOG="$T/log" R15KEYS=color.ui \
         "$gb" -c core.hooksPath="$W/hooks" -c user.name=t -c user.email=t@t "${extra[@]}" "$@"; }
     pg init -q --bare "$T/target.git"; pg init -q -b main "$T/repo"; cd "$T/repo" || return 1
     echo base > b.txt; pg add b.txt; pg commit -qm B; pg -c core.hooksPath=/dev/null push -q "$T/target.git" main
@@ -237,7 +237,7 @@ row SCAN-F3-GETURL-SCP green-both "git ls-remote --get-url leaves an scp-style U
 for gb in $GITS; do t=$(tag "$gb")
     # PUSH-level: the review's insteadof.sh probe, with this git
     T=$W/pushF3-$t; mkdir -p "$T"
-    pg() { env -i PATH="$STUB:$(dirname "$gb"):/usr/bin:/bin" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 R15LOG="$T/log" R15KEYS=color.ui \
+    pg() { env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$(dirname "$gb"):/usr/bin:/bin" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 R15LOG="$T/log" R15KEYS=color.ui \
         "$gb" -c core.hooksPath="$W/hooks" -c user.name=t -c user.email=t@t "$@"; }
     pg init -q --bare "$T/real.git"; pg init -q --bare "$T/decoy.git"; pg init -q -b main "$T/repo"; cd "$T/repo" || exit 2
     echo base > b.txt; pg add b.txt; pg commit -qm B; pg -c core.hooksPath=/dev/null push -q "$T/real.git" main

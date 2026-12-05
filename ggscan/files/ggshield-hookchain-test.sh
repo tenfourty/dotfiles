@@ -45,6 +45,7 @@ chmod +x "$ROOT/bin/ggshield"
 # round 7: the scan is the git config hook hook.ggscan (as in ~/.gitconfig); the forced folder's pre-push only chains
 HOOKCFG=$(printf '[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n' "$HK")
 printf '%s\n' "$HOOKCFG" > "$ROOT/gitconfig-global"
+export GGSHIELD_TOOL_DIRS="$ROOT/bin:/usr/local/bin:/usr/bin"   # round 2: the scan takes ggshield and python3 from fixed folders, not PATH
 export PATH="$ROOT/bin:$PATH" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL="$ROOT/gitconfig-global" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 forced() { export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$HK"; }

@@ -84,14 +84,36 @@ if ! _ggshield_refs=$(cat); then
     exit 1
 fi
 
-if ! command -v ggshield >/dev/null 2>&1; then
-    echo 'ggshield: not found on PATH, so the push is refused' >&2
+# Round 2 (5 Dec 2026, security finding 3): ggshield and python3 are NOT looked up on the caller's PATH, where the user's own ~/.local/bin
+# (first in dot_zshenv's PATH) or a mise shim could stand in for the scanner. They are taken from fixed, root-owned locations:
+# ggshield from /usr/local/bin, python3 from /usr/local/bin and then /usr/bin. Nothing else is tried, so a ggshield that lives only
+# under /opt/homebrew (user-owned) or ~/.local refuses the push. Both are then put at the FRONT of PATH for the children (the oversize helper
+# starts `ggshield` by name). TEST ONLY: GGSHIELD_TOOL_DIRS=dir[:dir...] replaces both lists (the suites put a stub ggshield there); a caller who
+# can set it for the push can also set GIT_CONFIG_*, which is the attacker-as-the-caller limit already named in ggshield-hooks-drift.sh.
+_ggshield_find() { # NAME DIR[:DIR...] : the first executable regular file NAME in the colon-separated absolute folders, as an absolute path (the positional parameters are the hook's own: not touched)
+    _ggshield_n=$1; _ggshield_rest=$2
+    while [ -n "$_ggshield_rest" ]; do
+        _ggshield_d=${_ggshield_rest%%:*}
+        case $_ggshield_rest in *:*) _ggshield_rest=${_ggshield_rest#*:} ;; *) _ggshield_rest= ;; esac
+        case $_ggshield_d in /*) ;; *) continue ;; esac
+        if [ -f "$_ggshield_d/$_ggshield_n" ] && [ -x "$_ggshield_d/$_ggshield_n" ]; then printf '%s/%s\n' "$_ggshield_d" "$_ggshield_n"; return 0; fi
+    done
+    return 1
+}
+if [ -n "${GGSHIELD_TOOL_DIRS:-}" ]; then
+    _ggshield_gg=$(_ggshield_find ggshield "$GGSHIELD_TOOL_DIRS"); _ggshield_py=$(_ggshield_find python3 "$GGSHIELD_TOOL_DIRS")
+else
+    _ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin:/usr/bin)
+fi
+if [ -z "$_ggshield_gg" ]; then
+    echo 'ggshield: not found in /usr/local/bin, so the push is refused' >&2
     exit 1
 fi
-if ! command -v python3 >/dev/null 2>&1; then
-    echo 'ggshield: python3 not found on PATH, so the push is refused' >&2
+if [ -z "$_ggshield_py" ]; then
+    echo 'ggshield: python3 not found in /usr/local/bin or /usr/bin, so the push is refused' >&2
     exit 1
 fi
+PATH=$(dirname "$_ggshield_gg"):$(dirname "$_ggshield_py"):$PATH; export PATH
 
 _ggshield_dir=$(cd "$(dirname "$0")" && pwd) || {
     echo 'ggshield: cannot find the directory of this hook, so the push is refused' >&2
@@ -182,7 +204,7 @@ if [ -n "${2:-}" ]; then
         exit 1
     fi
     # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).
-if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 python3 -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git ls-remote --refs -- "$2" </dev/null); then
+if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 "$_ggshield_py" -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git ls-remote --refs -- "$2" </dev/null); then
         echo "ggshield: cannot list the refs of the remote ($2), so the push is refused" >&2
         exit 1
     fi
@@ -232,7 +254,7 @@ _ggshield_scan() (
     # (security, 17 Nov 2026). This is the only instance ggshield is logged in to on this Mac.
     GITGUARDIAN_INSTANCE=https://dashboard.gitguardian.com
     export GITGUARDIAN_INSTANCE
-    _verdict=$(python3 -I "$_ggshield_dir/ggshield-judge.py" --label ggshield "$1" -- ggshield --config-path "$_ggshield_dir/empty.yaml" 2>"$_ggshield_err" </dev/null)
+    _verdict=$("$_ggshield_py" -I "$_ggshield_dir/ggshield-judge.py" --label ggshield "$1" -- "$_ggshield_gg" --config-path "$_ggshield_dir/empty.yaml" 2>"$_ggshield_err" </dev/null)
     _rc=$?
     cat "$_ggshield_err" >&2
     case "$_rc:$_verdict" in
@@ -242,7 +264,7 @@ _ggshield_scan() (
             ;;
         2:skipped)
             # Only a skipped file: ggshield-oversize.py refuses it unless a reviewed exception names it; its exit is the verdict.
-            python3 -I "$_ggshield_dir/ggshield-oversize.py" "$_ggshield_err" "$1" </dev/null
+            "$_ggshield_py" -I "$_ggshield_dir/ggshield-oversize.py" "$_ggshield_err" "$1" </dev/null
             return
             ;;
     esac
@@ -291,7 +313,7 @@ while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
         _ggshield_status=1
         continue
     fi
-    if ! python3 -I "$_ggshield_dir/ggshield-precheck.py" "$_range" </dev/null; then
+    if ! "$_ggshield_py" -I "$_ggshield_dir/ggshield-precheck.py" "$_range" </dev/null; then
         _ggshield_status=1
         continue
     fi

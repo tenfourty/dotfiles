@@ -6,7 +6,8 @@
 #   1. ROOT (/usr/local/libexec/ggshield-git-hooks) holds exactly the manifest's entries: each regular file's sha-256 (the found sha is
 #      in the finding, so a second, different change alerts again), its exec bit (0755 / 0644 exactly), each symlink's target; no missing,
 #      no extra entry, no name with a slash. The manifest is install.sh's embedded one ("f SHA x|- NAME", "l TARGET NAME"; "a" ignored),
-#      copied by make-pin.sh into pinned-manifest beside this script.
+#      copied by install.sh (as root, from the manifest it embeds and has just checked) into pinned-manifest beside this script; drift/make-pin.sh makes the
+#      same file in the source tree for the tests, and the two must stay byte-identical to install.sh's f and l lines.
 #   2. ROOT, its files and every parent up to / are real, root-owned (files root:wheel), not group- or other-writable, with no ACL entry
 #      (`ls -lde` prints any ACL line, also on a file that has extended attributes).
 #   3. the forced git config really gives core.hooksPath = ROOT and hook.ggscan.command = ROOT/ggshield-prepush-scan (round 8, 5 Dec 2026,
@@ -17,7 +18,7 @@
 #      (env -i, global and system config off) must answer ROOT, the scan path, pre-push, true and true;
 #      launchd must set none of GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG_NOSYSTEM, XDG_CONFIG_HOME, and no HOME
 #      other than the user's; and a zsh started with nothing but HOME and PATH, after reading /etc/zshenv and ~/.zshenv, must (a) answer ROOT,
-#      (b) have exactly GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0/1 and GIT_CONFIG_VALUE_0/1 as GIT_* variables, no XDG_* variable and the same HOME, and
+#      (b) have exactly GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0..4 and GIT_CONFIG_VALUE_0..4 as GIT_* variables, no GGSHIELD_* variable (the scan's test override), no XDG_* variable and the same HOME, and
 #      (c) show exactly five command-scope git keys, core.hooksPath, hook.ggscan.command, .event, .enabled and hook.pre-push.enabled (so a third forced key, GIT_CONFIG_PARAMETERS or GIT_CONFIG_GLOBAL turning
 #      ggscan off is a finding; `git hook list` cannot be trusted for that: it still lists a hook disabled through -c or GIT_CONFIG_*).
 #      The plist must name ROOT, set COUNT 5 and name KEY_1..KEY_4 with their values (command with ROOT/ggshield-prepush-scan, event pre-push, true, true). The forced values are handed to git through a 0600 file that sh sources, not on an argv (ps shows argv).
@@ -67,7 +68,19 @@
 # NAMED LIMITS (this check does NOT cover):
 #   - an attacker running as the user: the agent plist (which names this script) and the user's config files are the user's; a plist edited
 #     to run another script is not seen by this script (the script and its pin are root-owned since round 3, so they cannot be edited).
-#     It detects accidents and tools such as `lefthook install`.
+#     It detects accidents and tools such as `lefthook install`. Two more things the user owns are not read at all: the qd client
+#     (the QD path the alert is posted with) and the STATE folder's dedup files, `refused` and `alerted-sig`. Whoever can write them
+#     can swap the client for one that posts nothing, or plant the signature of a real finding so that it is never alerted again; the
+#     check then runs, finds drift and reports nothing. A dead-man reader on STATE/last-clean (runcove-0cn27.256.3) would show the
+#     silence, not prevent it.
+#   - the scan's own tools (round 2, 5 Dec 2026): ggshield-prepush-scan takes ggshield from /usr/local/bin and python3 from /usr/local/bin
+#     or /usr/bin, not from PATH, so a file dropped into ~/.local/bin or a mise shim no longer stands in for the scanner. This check does
+#     not look at those two files: /usr/local/bin is root-owned but not part of the manifest, so a root-run installer, brew or
+#     any admin step that replaces /usr/local/bin/ggshield or python3 is not seen. The scan's `git` calls (ls-remote, cat-file, the
+#     judge's git) still find git through PATH, as the pushing git does; only the three git paths above are probed.
+#     The scan's test override GGSHIELD_TOOL_DIRS (folders searched instead of the two fixed lists) is honoured from the pushing
+#     process's environment: a process that can set it for one push can also set its own GIT_CONFIG_*, the limit above and below. The zsh
+#     probes report it if a start-up file exports it; launchd's environment and a one-off `GGSHIELD_TOOL_DIRS=x git push` are not seen.
 #   - the check runs from / with a clean environment: a repo's own .git/config and a worktree config are never
 #     read (the global and system includeIf FILES are read, whatever their condition), so a repo-local `hook.ggscan.enabled=false` or `core.hooksPath` is not seen (the forced environment outranks a repo's
 #     hooksPath; nothing outranks `git -c`, `--no-verify`, or a process's own GIT_CONFIG_*).
@@ -295,7 +308,7 @@ echo "@@P@@WHENCEW=$(whence -w git)"
 echo "@@P@@WHENCEP=$(whence -p git)"
 echo "@@P@@HOMEV=$HOME"
 echo "@@P@@XDGV=${XDG_CONFIG_HOME+set}"
-/usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_)' | /usr/bin/sed 's/^/@@P@@ENV /'
+/usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_|GGSHIELD_)' | /usr/bin/sed 's/^/@@P@@ENV /'
 echo "@@P@@HP=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get core.hooksPath)"
 echo "@@P@@HC=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.command | /usr/bin/tr '\n' '|')"
 echo "@@P@@HE=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.event | /usr/bin/tr '\n' '|')"

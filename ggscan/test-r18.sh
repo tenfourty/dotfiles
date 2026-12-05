@@ -135,7 +135,7 @@ fx_big() { # NAME [PATH]: B (small, pushed), then PATH (default big.dat) added a
 scan() { # ROW: the real scan, in a copy of the hook folder, run in $D with the pushed ref line on stdin; sets RC
     local row; row=$(printf %s "$1" | tr -c 'A-Za-z0-9._-' _); shift
     rm -f "$STUB/calls"
-    ( cd "$D" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    ( cd "$D" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         GIT_TERMINAL_PROMPT=0 TMPDIR="$W/tmp" "$@" sh "$HD/ggshield-prepush-scan" origin "$URL" ) > "$W/logs/$row.out" 2>&1 </dev/null
     RC=$?; }
 mkdir -p "$W/tmp"
@@ -324,7 +324,7 @@ grep '^ggshield: the scan of commit' "$W/judge-ok.err" > "$W/judge-line.err"
 { sed -n '1p' "$W/judge-ok.err"; cat "$W/judge-line.err" "$W/judge-line.err"; sed -n '3,$p' "$W/judge-ok.err"; } > "$W/judge-twice.err"
 feed() { # ROW ERRFILE: the helper itself on a judge report file, in $D, same range the hook gave the judge
     local row=$1; rm -f "$STUB/calls"
-    ( cd "$D" && env -i PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 TMPDIR="$W/tmp" \
+    ( cd "$D" && env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 TMPDIR="$W/tmp" \
         python3 -I "$HD/ggshield-oversize.py" "$2" "$LOC ^$REM" ) > "$W/logs/$row.out" 2>&1 </dev/null; RC=$?; }
 row R3a-FEED-SHAPE r21 "the judge report taken from R3 has one skip line, one results line and the two closing lines (so the feed below is a real report)" \
     bash -c '[ "$(wc -l < "$1")" -eq 4 ] && [ "$(wc -l < "$2")" -eq 1 ]' _ "$W/judge-ok.err" "$W/judge-line.err"

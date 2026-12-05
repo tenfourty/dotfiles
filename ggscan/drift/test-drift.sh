@@ -197,6 +197,7 @@ alarm ".zshrc defines a git function (only zsh -l -i sees it)" 'echo "git() { co
 grep -q 'zsh -c: git is not a plain command' "$T/out"; chk $? 1 ".zshrc function: the plain zsh -c run does not see it"
 alarm ".zprofile defines a git alias" 'echo "alias git=\"git -c hook.ggscan.enabled=false\"" > "$T/home/.zprofile"' 'zsh -l -i -c: git is not a plain command'
 alarm ".zshenv moves ZDOTDIR to a folder with a .zshrc that exports a second key" 'mkdir -p "$T/zd"; echo "export GIT_CONFIG_PARAMETERS=\"x\"" > "$T/zd/.zshrc"; zshenv core.hooksPath "$T/root" "export ZDOTDIR=$T/zd"' 'zsh -l -i -c: the start-up files export GIT_CONFIG_PARAMETERS'
+alarm ".zshenv exports GGSHIELD_TOOL_DIRS (the scan's test override for where ggshield and python3 come from)" 'zshenv core.hooksPath "$T/root" "export GGSHIELD_TOOL_DIRS=/tmp/x"' 'zsh -c: the start-up files export GGSHIELD_TOOL_DIRS'
 alarm ".zshrc exits 7" 'echo "exit 7" > "$T/home/.zshrc"' 'zsh -l -i -c: the probe exited 7'
 alarm ".zshrc hangs" 'TZ1=3 TZ2=4; echo "sleep 40" > "$T/home/.zshrc"' 'zsh -l -i -c probe inconclusive: timed out (load'
 fresh; printf 'echo "hello banner"\necho "@@P@@NOISE=1"\necho "@@P@@WHENCEW=git: function"\n' > "$T/home/.zshrc"; rc=$(run); chk "$rc" 0 "a start-up banner is harmless: clean"

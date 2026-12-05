@@ -108,7 +108,7 @@ push5c() { # LABEL [git -c args] : a clean commit, push with the config hook una
     local lab=$1; shift; n5=$((n5+1))
     ( cd "$rep5" && echo "c$n5" > "c$n5.txt" && git add . && git commit -q -m "c$n5" --no-verify ) </dev/null
     : > "$SL5"
-    ( cd "$rep5" && env -i PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    ( cd "$rep5" && env -i GGSHIELD_TOOL_DIRS="$STUB5:/usr/local/bin:/usr/bin" PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$TREE/files" git "$@" push -q origin main </dev/null >/dev/null 2>&1 )
     got=$(grep -c '^scan$' "$SL5")
     [ "$got" = 1 ] && ok "5c ($V) $lab: 1 scan" || bad "5c ($V) $lab: expected 1 scan, got $got (finding 5 reproduced)"
