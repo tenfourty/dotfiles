@@ -104,7 +104,7 @@ push9() { # LABEL EXPECT [git -c args] : a clean commit, push with the forced fo
     local lab=$1 exp=$2; shift 2; n5=$((n5+1))
     ( cd "$rep5" && echo "c$n5" > "c$n5.txt" && git add . && git commit -q -m "c$n5" --no-verify ) </dev/null
     : > "$SL5"
-    ( cd "$rep5" && env -i PATH="$STUB5:/opt/homebrew/bin:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    ( cd "$rep5" && env -i GGSHIELD_TOOL_DIRS="$STUB5:/usr/local/bin:/usr/bin" PATH="$STUB5:/opt/homebrew/bin:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$TREE/files" git "$@" push -q origin main </dev/null >/dev/null 2>&1 )
     got=$(grep -c '^scan$' "$SL5")
     [ "$got" = "$exp" ] && ok "$lab ($V): $got scan(s)" || bad "$lab ($V): expected $exp scan(s), got $got"
@@ -145,7 +145,7 @@ push10() { # GIT SYSFILE : returns scans in $got10
     ( cd "$rep5" && echo "d$n5" > "d$n5.txt" && git add . && git commit -q -m "d$n5" --no-verify ) </dev/null
     : > "$SL5"
     local ea=() ga=() x; for x in "${@:3}"; do case $x in GIT_CONFIG_*) ea+=("$x") ;; *) ga+=("$x") ;; esac; done
-    ( cd "$rep5" && env -i PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_SYSTEM="$sf" GIT_CONFIG_GLOBAL=/dev/null ${ea[@]+"${ea[@]}"} "$g" ${ga[@]+"${ga[@]}"} push -q origin main </dev/null >/dev/null 2>&1 ); PRC=$?
+    ( cd "$rep5" && env -i GGSHIELD_TOOL_DIRS="$STUB5:/usr/local/bin:/usr/bin" PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_SYSTEM="$sf" GIT_CONFIG_GLOBAL=/dev/null ${ea[@]+"${ea[@]}"} "$g" ${ga[@]+"${ga[@]}"} push -q origin main </dev/null >/dev/null 2>&1 ); PRC=$?
     got10=$(grep -c '^scan$' "$SL5")
 }
 if want A1 || want A2 || want A3 || want C || want B; then stub; fi
@@ -165,8 +165,10 @@ mkhome hA2; sysgc_row_setup A2; mkdir -p "$W/a2prefix"; printf '#!/bin/sh\necho 
 sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A2.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
 # round 3: round 8 moved the command into the forced environment, so a Homebrew git with HOME gone and NO forced env has the event but no command and does not scan: 0 (accepted by the round-8 ruling)
-if [ "$RC" -eq 0 ] && [ "$got10" = 0 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (event, no command): 0 scans (round 8 design)"
-else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s) (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
+# round 2 (5 Dec 2026, security nit): the push's exit code is asserted too. git 2.56 and later REFUSE an event with no command ("hook.ggscan.command must be configured"), so rc != 0 there; an older git just runs nothing (rc 0)
+A2REF=0; case $("$BREW" --version) in "git version 2.56"* | "git version 2.5"[7-9]* | "git version 2."[6-9]* | "git version "[3-9]*) A2REF=1 ;; esac
+if [ "$RC" -eq 0 ] && [ "$got10" = 0 ] && { [ "$A2REF" = 0 ] || [ "$PRC" -ne 0 ]; } && { [ "$A2REF" = 1 ] || [ "$PRC" -eq 0 ]; }; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (event, no command): 0 scans, push rc=$PRC ($([ "$A2REF" = 1 ] && echo "refused: git $("$BREW" --version | cut -d' ' -f3) wants the command" || echo "older git: nothing runs"))"
+else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s), push rc=$PRC (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
 fi
 if want A3; then   # A: undo removes it (the rest kept); a git whose system config is not read back only WARNS (rc 0)
 mkhome hA3; sysgc_row_setup A3
@@ -240,6 +242,28 @@ sh "$TREE/undo-user.sh" --prefix "$P" --home "$H" --no-launchctl --system-gits "
 if [ "$URC" -ne 0 ] && grep -q "n2b/bin/git is missing but its system config $W/n2b/etc/gitconfig still holds hook.ggscan" "$W/N2b-undo.log" && grep -q ggscan "$W/n2b/etc/gitconfig" \
    && [ "$RC" -eq 1 ] && [ "$kept" = 1 ] && [ "$CRC" -eq 0 ]; then ok "N2b ($V) a missing git whose system file still holds the section: undo-user reports it and exits 1, uninstall keeps PREFIX; a missing git with a clean or absent system file is fine (rc 0)"
 else bad "N2b ($V) missing git (undo rc=$URC uninstall rc=$RC prefix kept=$kept control rc=$CRC; $(tr '\n' ' ' < "$W/N2b-undo.log" | cut -c1-120))"; fi
+fi
+
+if want N2e; then   # round 2 (5 Dec 2026, security): a missing git whose system file holds ONLY hook.ggscan.event (the command is forced by env since round 8) is not clean: git 2.56 then refuses every push
+n2_setup N2e; mkdir -p "$W/n2e/etc"
+printf '[credential]\n\thelper = osxkeychain\n' > "$W/n2e/etc/gitconfig"; git config --file "$W/n2e/etc/gitconfig" hook.ggscan.event pre-push
+sh "$TREE/undo-user.sh" --prefix "$P" --home "$H" --no-launchctl --system-gits "$W/n2e/bin/git" >"$W/N2e-undo.log" 2>&1; URC=$?
+if [ "$URC" -eq 1 ] && grep -q "n2e/bin/git is missing but its system config $W/n2e/etc/gitconfig still holds hook.ggscan.command or hook.ggscan.event" "$W/N2e-undo.log"; then ok "N2e ($V) a missing git whose system file holds only hook.ggscan.event: undo-user reports it and exits 1 (not clean)"
+else bad "N2e ($V) event-only system file (undo rc=$URC; $(tr '\n' ' ' < "$W/N2e-undo.log" | cut -c1-160))"; fi
+fi
+
+if want U1; then   # round 2 (5 Dec 2026, security nit): uninstall.sh unloads the hourly drift agent and renames its plist; a failed unload only warns
+for mode in ok notloaded fail; do
+n2_setup U1$mode; DPL=$H/Library/LaunchAgents/dev.runcove.ggshield-hooks-drift.plist; printf '<plist/>\n' > "$DPL"
+case $mode in ok) rc=0 ;; notloaded) rc=113 ;; fail) rc=5 ;; esac
+printf '#!/bin/sh\necho "$@" >> "%s/lctl-%s.log"\nexit %s\n' "$W" "$mode" "$rc" > "$W/lctl-$mode"; chmod 755 "$W/lctl-$mode"
+env HOME="$H" timeout 120 /bin/sh "$A/uninstall.sh" --prefix "$P" --home "$H" --launchctl "$W/lctl-$mode" >"$W/U1$mode.log" 2>&1 </dev/null; URC=$?
+want_arg="bootout gui/$(id -u)/dev.runcove.ggshield-hooks-drift"
+case $mode in
+ok) m='is unloaded' ;; notloaded) m='was not loaded' ;; fail) m='WARNING: could not unload' ;; esac
+if [ "$URC" -eq 0 ] && [ "$(cat "$W/lctl-$mode.log" 2>/dev/null)" = "$want_arg" ] && grep -q "$m" "$W/U1$mode.log" && [ ! -e "$DPL" ] && [ -f "$DPL.removed-by-uninstall" ] && [ ! -e "$P" ]; then ok "U1 ($V) uninstall.sh boots out the drift agent (launchctl $mode), renames its plist, still removes PREFIX (rc 0)"
+else bad "U1 ($V) drift agent, launchctl $mode (uninstall rc=$URC; call=[$(cat "$W/lctl-$mode.log" 2>/dev/null)]; plist kept=$([ -e "$DPL" ] && echo yes || echo no); renamed=$([ -f "$DPL.removed-by-uninstall" ] && echo yes || echo no); prefix gone=$([ -e "$P" ] && echo no || echo yes); $(tr '\n' ' ' < "$W/U1$mode.log" | cut -c1-160))"; fi
+done
 fi
 
 if want N3; then   # round 12 (nit 3): a missing git whose system file exists but cannot be read (rc other than 0/1): refused, with its own message

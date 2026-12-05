@@ -22,7 +22,7 @@ SRC=$HERE
 PREFIX=/usr/local/libexec/ggshield-git-hooks
 HOME_DIR=
 FROM=; WORK=; ETCGC=; ETCGC_SET=0
-T_SYSGITS=; T_GENV=; T_ETCUID=   # test mode only (round 11): --system-gits "GIT ..." and one --git-env NAME=VAL, passed on to undo-user.sh; --etc-uid UID (round 12) is the owner --etc-gitconfig is expected to have (root mode: always 0), refused as root
+T_SYSGITS=; T_GENV=; T_ETCUID=; T_LCTL=   # test mode only (round 11): --system-gits "GIT ..." and one --git-env NAME=VAL, passed on to undo-user.sh; --etc-uid UID (round 12) is the owner --etc-gitconfig is expected to have (root mode: always 0), refused as root
 while [ $# -gt 0 ]; do
     case $1 in
     --prefix) PREFIX=$2; shift 2 ;;
@@ -33,6 +33,7 @@ while [ $# -gt 0 ]; do
     --system-gits) T_SYSGITS=$2; shift 2 ;;
     --git-env) T_GENV=$2; shift 2 ;;
     --etc-uid) T_ETCUID=$2; shift 2 ;;
+    --launchctl) T_LCTL=$2; shift 2 ;;   # test mode only (round 2): a stand-in for /bin/launchctl, called as `CMD bootout gui/UID/LABEL`
     *) echo "uninstall.sh: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -43,7 +44,7 @@ for _a in "$FROM" "$WORK" "$ETCGC" "$HOME_DIR"; do
 done
 [ "$(basename "$PREFIX")" = ggshield-git-hooks ] || [ "$(id -u)" -ne 0 ] || { echo "uninstall.sh: as root the prefix must end in /ggshield-git-hooks" >&2; exit 2; }
 ROOTMODE=0; [ "$(id -u)" -eq 0 ] && ROOTMODE=1
-[ "$ROOTMODE" -eq 0 ] || [ -z "$T_SYSGITS$T_GENV$T_ETCUID" ] || { echo "uninstall.sh: --system-gits, --git-env and --etc-uid are test options; as root the list is fixed" >&2; exit 2; }
+[ "$ROOTMODE" -eq 0 ] || [ -z "$T_SYSGITS$T_GENV$T_ETCUID$T_LCTL" ] || { echo "uninstall.sh: --system-gits, --git-env, --etc-uid and --launchctl are test options; as root the list is fixed" >&2; exit 2; }
 # Round 17: the work dir the command line made (/private/tmp/ggshield-run.XXXXXX, holding only the copy of this script) is removed on
 # every exit, and so are the temp files below if the script stops before it has removed them itself. As root $WORK is removed only after
 # the check below has shown it is this script's own root-owned folder (WORKCHK=1); in test mode only a /tmp/ggshield-run.* or
@@ -147,6 +148,26 @@ if [ -n "$ETCGC" ] && [ -f "$ETCGC" ] && [ ! -L "$ETCGC" ]; then
     else
         echo "uninstall.sh: $ETCGC is not root-owned; left alone" >&2
     fi
+fi
+
+# Round 2 (5 Dec 2026, security nit): the hourly drift agent (the user LaunchAgent dev.runcove.ggshield-hooks-drift, loaded by hand from drift/)
+# runs a script inside PREFIX. Left loaded it would report the missing folder as drift every hour and forever, so it is booted out here
+# (as root: launchctl bootout gui/<uid>/<label>; "not loaded" is fine) and its plist is renamed to <plist>.removed-by-uninstall, so a login does not
+# load it again (rename it back and `launchctl bootstrap gui/<uid> <plist>` to undo). A failed bootout is a warning, not a refusal: the folder
+# is still taken out. Test mode: only with --launchctl CMD (the stand-in is called as `CMD bootout gui/<uid>/<label>`), else nothing is booted out.
+DLABEL=dev.runcove.ggshield-hooks-drift; DPL="$HOME_DIR/Library/LaunchAgents/$DLABEL.plist"
+if [ "$ROOTMODE" -eq 1 ]; then _duid=$_uid; _dl=/bin/launchctl; else _duid=$(id -u); _dl=$T_LCTL; fi
+if [ -n "$_dl" ]; then
+    _dout=$("$_dl" bootout "gui/$_duid/$DLABEL" 2>&1 </dev/null); _drc=$?
+    case $_drc in
+    0) echo "== the drift agent $DLABEL is unloaded" ;;
+    3 | 113 | 36) echo "== the drift agent $DLABEL was not loaded" ;;   # launchctl: 3 = no such process, 113 = could not find service, 36 = not running
+    *) echo "uninstall.sh: WARNING: could not unload $DLABEL (launchctl rc $_drc: $(printf '%s' "$_dout" | head -n 1)); unload it by hand: launchctl bootout gui/$_duid/$DLABEL" >&2 ;;
+    esac
+else echo "== test mode without --launchctl: the drift agent is not touched"; fi
+if [ -e "$DPL" ] || [ -L "$DPL" ]; then
+    as_user /bin/mv -f "$DPL" "$DPL.removed-by-uninstall" && echo "== $DPL renamed to $DPL.removed-by-uninstall" ||
+        echo "uninstall.sh: WARNING: could not rename $DPL; remove it by hand, or it loads again at login" >&2
 fi
 
 echo "== removing $PREFIX"
