@@ -116,7 +116,7 @@ if "GIT_CONFIG_KEY_4 hook.pre-push.enabled" not in s:
     open(f, "w", encoding="utf-8").write(s)
 PYEOF
 if command -v plutil >/dev/null 2>&1; then plutil -lint "$PLIST" >/dev/null || { echo "apply-user.sh: $PLIST does not lint" >&2; exit 1; }; fi
-# the same pair in ~/.zshenv, as its own marked block at the end (the dotfiles' dot_zshenv carries the identical block)
+# the same pair in ~/.zshenv, as its own marked block at the end (the dotfiles' dot_zshenv carries the same block with the folder written out where this has __PREFIX__; test-zshenv-block-same.sh fails if the two differ)
 if ! grep -q '^# BEGIN forced-scan-command' "$ZSHENV"; then
     [ -z "$(tail -c 1 "$ZSHENV")" ] || echo >> "$ZSHENV"
     # $PREFIX goes through sed's replacement text: escape \, | (the delimiter) and & (the validation above already limits it to [A-Za-z0-9._/-])
@@ -127,20 +127,22 @@ if ! grep -q '^# BEGIN forced-scan-command' "$ZSHENV"; then
 # scan elsewhere or switch it off: hook.ggscan.command (the scan script), hook.ggscan.event=pre-push, hook.ggscan.enabled=true and
 # hook.pre-push.enabled=true (git reads GIT_CONFIG_* after every file, so these win; an empty event= or enabled=false in a file is outvoted).
 # Forced only while the root scan script is executable: with the user-folder fallback its own pre-push runs the scan, and with neither
-# folder hook.noscanner refuses every push. Same shape as the loop above, once per entry: a launchd-set entry is kept, a scrubbed KEY_i
+# folder hook.noscanner refuses every push. Same shape as the loop above, once per entry: a launchd-set entry is kept, a scrubbed KEY_i (at the entry's launchd index, or anywhere for the unique scan path)
 # whose VALUE_i is the scan path is repaired, else the entry is APPENDED at index COUNT.
 # Undo: `sh undo-user.sh --command-only` in ~/.local/share/ggshield-hooks-src, or revert the dotfiles commit and chezmoi apply.
 _ggp="__PREFIX__/ggshield-prepush-scan"
 if [ -x "$_ggp" ]; then
+  _ggj=0
   for _ggw in "hook.ggscan.command $_ggp" "hook.ggscan.event pre-push" "hook.ggscan.enabled true" "hook.pre-push.enabled true"; do
     _ggwk=${_ggw%% *} _ggwv=${_ggw#* }
+    _ggj=$((_ggj + 1))
     _ggn=${GIT_CONFIG_COUNT:-0}
     case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
     _ggi=0 _ggf=
     while [ "$_ggi" -lt "$_ggn" ]; do
       eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
       if [ "$_ggv" = "$_ggwv" ]; then
-        if [ -z "$_ggs" ] && [ "$_ggwk" = hook.ggscan.command ]; then eval "export GIT_CONFIG_KEY_$_ggi=$_ggwk"; _ggk=$_ggwk; fi
+        if [ -z "$_ggs" ] && { [ "$_ggwk" = hook.ggscan.command ] || [ "$_ggi" = "$_ggj" ]; }; then eval "export GIT_CONFIG_KEY_$_ggi=$_ggwk"; _ggk=$_ggwk; fi
         [ "$_ggk" = "$_ggwk" ] && _ggf=1
       fi
       _ggi=$((_ggi + 1))
@@ -151,7 +153,18 @@ if [ -x "$_ggp" ]; then
     fi
   done
 fi
-unset _ggp _ggw _ggwk _ggwv _ggn _ggi _ggf _ggk _ggv _ggs
+# Any scrubbed KEY_i left (VALUE_i set, KEY_i not) would make git refuse every command ("missing config key"): name it an inert
+# key so git ignores its value. Never a forced entry: those were repaired or appended above (5 Dec 2026 incident: the launcher
+# scrubbed KEY_2..4, whose values "pre-push"/"true" were not repaired, and git failed in every office session).
+_ggn=${GIT_CONFIG_COUNT:-0}
+case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+_ggi=0
+while [ "$_ggi" -lt "$_ggn" ]; do
+  eval "_ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
+  [ -n "$_ggs" ] || eval "export GIT_CONFIG_KEY_$_ggi=zshenv.scrubbed"
+  _ggi=$((_ggi + 1))
+done
+unset _ggp _ggw _ggwk _ggwv _ggn _ggi _ggj _ggf _ggk _ggv _ggs
 # END forced-scan-command
 ZEOF
 fi
