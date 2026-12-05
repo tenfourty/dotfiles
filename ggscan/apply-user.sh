@@ -1,0 +1,208 @@
+#!/bin/sh
+# apply-user.sh -- NON-sudo half of the round-7 install (20 Nov 2026; d_01M7X64ATMXTZ9Y2J3C4Z2ABBZ and d_01M7X64FDKQ1Z28H81ZH9FNB4C).
+# Points the user's own config at the root-owned hooks folder and adds the git config hook:
+#   ~/.zshenv                                  the forced folder (_ggh=) becomes PREFIX
+#   ~/Library/LaunchAgents/dev.runcove.git-hookspath.plist   same, then the three launchd variables are re-set now
+#   ~/.gitconfig                               core.hooksPath = PREFIX; hook.ggscan.event = pre-push
+# 5 Dec 2026 (d_01M92AS0AS5SMWCFEEJTW0ZC3K): hook.ggscan.command is no longer written to any config file. It is FORCED, next to
+# core.hooksPath, in the GIT_CONFIG_COUNT/KEY_n/VALUE_n environment. Round 2 (same day, security's blocker): COUNT=5, so that no config
+# file (a repo's .git/config included) can switch the scan off either: KEY_0 core.hooksPath, KEY_1 hook.ggscan.command =
+# PREFIX/ggshield-prepush-scan, KEY_2 hook.ggscan.event = pre-push, KEY_3 hook.ggscan.enabled = true, KEY_4 hook.pre-push.enabled = true.
+# The ~/.zshenv block "forced-scan-command" is appended when missing, the launchd agent's command is rewritten to set all five pairs,
+# and any hook.ggscan.command is REMOVED from ~/.gitconfig and from each --system-gits system config.
+# A zshenv in the 3 Dec form (_ggr= fallback block, from the dotfiles) is kept as it is; the old _ggh="..." swap runs only on the older form.
+# Each live file is first copied to <file>.bak-r7 (only if no .bak-r7 exists, so a rerun keeps the original) and, since 5 Dec 2026, to
+# <file>.bak-ggscan-forced-20261205 (the state before the forced command; same only-if-absent rule; also each system git config). Idempotent.
+# install.sh runs this as the invoking user after the root part has installed and tested the folder. Run alone (no sudo):
+#   sh apply-user.sh [--prefix DIR] [--home DIR] [--no-launchctl] [--render OUTDIR] [--system-gits "GIT ..."] [--git-env NAME=VALUE]
+# Round 10 (security's ruling A): --system-gits lists fixed-path gits (install.sh passes "/opt/homebrew/bin/git /usr/local/bin/git");
+# for each one that exists, hook.ggscan.event is written AS THE USER into that git's own system config and hook.ggscan.command is
+# removed from it (git config --system; Homebrew git reads /opt/homebrew/etc/gitconfig, never /etc/gitconfig, and the user owns it).
+# Then env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT config --show-origin --get-all hook.ggscan.command must find NO file copy,
+# and the same git with the forced entries in its environment must find exactly one, with origin "command line:":
+# a WARNING if not (never a refusal). Default: no git is touched (so tests and render runs cannot write a real system config).
+# --git-env (repeatable, TEST ONLY) adds NAME=VALUE (e.g. GIT_CONFIG_SYSTEM=<scratch file>) to the write and the check.
+# --render OUTDIR writes the NEW versions of the three files into OUTDIR (zshenv.r7, git-hookspath.plist.r7, gitconfig.r7, and
+# zshenv-guard.r7, the guard block alone) and changes nothing live. undo-user.sh is the reverse.
+set -u
+PREFIX=/usr/local/libexec/ggshield-git-hooks
+HOME_DIR=${HOME:-}
+LAUNCHCTL=1
+RENDER=
+SYSGITS=
+GENV=
+while [ $# -gt 0 ]; do
+    case $1 in
+    --prefix) PREFIX=$2; shift 2 ;;
+    --home) HOME_DIR=$2; shift 2 ;;
+    --no-launchctl) LAUNCHCTL=0; shift ;;
+    --render) RENDER=$2; LAUNCHCTL=0; shift 2 ;;
+    --system-gits) SYSGITS=$2; shift 2 ;;
+    --git-env) GENV="$GENV $2"; shift 2 ;;
+    *) echo "apply-user.sh: unknown argument $1" >&2; exit 2 ;;
+    esac
+done
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || { echo "apply-user.sh: no home directory ($HOME_DIR)" >&2; exit 2; }
+case $PREFIX in /*) ;; *) echo "apply-user.sh: --prefix must be absolute" >&2; exit 2 ;; esac
+case $PREFIX in *[!A-Za-z0-9._/-]*) echo "apply-user.sh: --prefix may hold only letters, digits and . _ / -" >&2; exit 2 ;; esac
+OLD="$HOME_DIR/Library/Application Support/ggshield/git-hooks"
+PLIST_NAME=dev.runcove.git-hookspath.plist
+
+if [ -n "$RENDER" ]; then
+    mkdir -p "$RENDER" || exit 2
+    ZSHENV=$RENDER/zshenv.r7; PLIST=$RENDER/git-hookspath.plist.r7; GITCONF=$RENDER/gitconfig.r7
+    cp -p "$HOME_DIR/.zshenv" "$ZSHENV" && cp -p "$HOME_DIR/Library/LaunchAgents/$PLIST_NAME" "$PLIST" &&
+        cp -p "$HOME_DIR/.gitconfig" "$GITCONF" || { echo "apply-user.sh: a live file is missing" >&2; exit 2; }
+else
+    ZSHENV=$HOME_DIR/.zshenv; PLIST=$HOME_DIR/Library/LaunchAgents/$PLIST_NAME; GITCONF=$HOME_DIR/.gitconfig
+    for f in "$ZSHENV" "$PLIST" "$GITCONF"; do
+        [ -f "$f" ] || { echo "apply-user.sh: $f is missing" >&2; exit 2; }
+        [ -e "$f.bak-r7" ] || cp -p "$f" "$f.bak-r7" || { echo "apply-user.sh: cannot back up $f" >&2; exit 2; }
+        [ -e "$f.bak-ggscan-forced-20261205" ] || cp -p "$f" "$f.bak-ggscan-forced-20261205" || { echo "apply-user.sh: cannot back up $f" >&2; exit 2; }
+    done
+fi
+
+# exact-string replace of OLDSTR by NEWSTR in FILE; fine when NEWSTR is already there; fails when neither is
+swap() { # FILE OLDSTR NEWSTR
+    python3 -I - "$1" "$2" "$3" <<'PYEOF'
+import sys
+f, old, new = sys.argv[1:4]
+s = open(f, encoding="utf-8").read()
+if old in s:
+    open(f, "w", encoding="utf-8").write(s.replace(old, new))
+elif new in s:
+    pass
+else:
+    sys.exit("apply-user.sh: %s holds neither the old nor the new folder path" % f)
+PYEOF
+}
+
+# the old _ggh="..." form only; the 3 Dec form (_ggr= / _ggu= fallback block) already names the root folder and stays as it is
+grep -q '^_ggr=' "$ZSHENV" || swap "$ZSHENV" "_ggh=\"\$HOME/Library/Application Support/ggshield/git-hooks\"" "_ggh=\"$PREFIX\"" || exit 1
+# a comment line, once
+grep -q '^_ggr=' "$ZSHENV" || grep -q 'Round 7 (20 Nov 2026)' "$ZSHENV" || python3 -I - "$ZSHENV" <<'PYEOF' || exit 1
+import sys
+f = sys.argv[1]
+s = open(f, encoding="utf-8").read()
+mark = '_ggh="'
+i = s.index(mark)
+note = ("# Round 7 (20 Nov 2026, d_01M7X64ATMXTZ9Y2J3C4Z2ABBZ): the hooks folder is root-owned (changed only by the sudo install script in\n"
+        "# ~/.local/share/ggshield-hooks-src); the scan itself is the git config hook hook.ggscan in ~/.gitconfig. Undo: undo-user.sh there.\n")
+open(f, "w", encoding="utf-8").write(s[:i] + note + s[i:])
+PYEOF
+swap "$PLIST" "$OLD" "$PREFIX" || exit 1
+# the forced scan command (5 Dec 2026; four entries since round 2): the agent sets COUNT 5 with KEY_1..4 / VALUE_1..4 as well. Plain text
+# edits of the 3 Dec agent command, so a rerun changes nothing and the result is byte-for-byte what the dotfiles template renders when the
+# root scan script exists.
+python3 -I - "$PLIST" "$PREFIX" <<'PYEOF' || exit 1
+import sys
+f, prefix = sys.argv[1:3]
+s = open(f, encoding="utf-8").read()
+if "GIT_CONFIG_KEY_4 hook.pre-push.enabled" not in s:
+    a = "/bin/launchctl setenv GIT_CONFIG_COUNT 1;"
+    t = '/bin/launchctl setenv GIT_CONFIG_VALUE_0 "%s"' % prefix
+    if s.count(a) != 1 or s.count(t) != 1:
+        sys.exit("apply-user.sh: %s is not in a form this script can add the forced scan command to (expected one COUNT 1 and one VALUE_0 naming %s)" % (f, prefix))
+    s = s.replace(a, "/bin/launchctl setenv GIT_CONFIG_COUNT 5;")
+    s = s.replace(t, t + '; /bin/launchctl setenv GIT_CONFIG_KEY_1 hook.ggscan.command; /bin/launchctl setenv GIT_CONFIG_VALUE_1 "%s/ggshield-prepush-scan"' % prefix
+        + '; /bin/launchctl setenv GIT_CONFIG_KEY_2 hook.ggscan.event; /bin/launchctl setenv GIT_CONFIG_VALUE_2 pre-push'
+        + '; /bin/launchctl setenv GIT_CONFIG_KEY_3 hook.ggscan.enabled; /bin/launchctl setenv GIT_CONFIG_VALUE_3 true'
+        + '; /bin/launchctl setenv GIT_CONFIG_KEY_4 hook.pre-push.enabled; /bin/launchctl setenv GIT_CONFIG_VALUE_4 true')
+    open(f, "w", encoding="utf-8").write(s)
+PYEOF
+if command -v plutil >/dev/null 2>&1; then plutil -lint "$PLIST" >/dev/null || { echo "apply-user.sh: $PLIST does not lint" >&2; exit 1; }; fi
+# the same pair in ~/.zshenv, as its own marked block at the end (the dotfiles' dot_zshenv carries the identical block)
+if ! grep -q '^# BEGIN forced-scan-command' "$ZSHENV"; then
+    [ -z "$(tail -c 1 "$ZSHENV")" ] || echo >> "$ZSHENV"
+    # $PREFIX goes through sed's replacement text: escape \, | (the delimiter) and & (the validation above already limits it to [A-Za-z0-9._/-])
+    pe=$(printf '%s' "$PREFIX" | sed 's/[\\|&]/\\&/g')
+    sed "s|__PREFIX__|$pe|" >> "$ZSHENV" <<'ZEOF' || { echo "apply-user.sh: cannot write the forced-scan-command block" >&2; exit 1; }
+# BEGIN forced-scan-command (5 Dec 2026, d_01M92AS0AS5SMWCFEEJTW0ZC3K; round 2: four entries)
+# Four hook entries join core.hooksPath in the forced list, so no config file (the user's or a repo's own .git/config) can point the push
+# scan elsewhere or switch it off: hook.ggscan.command (the scan script), hook.ggscan.event=pre-push, hook.ggscan.enabled=true and
+# hook.pre-push.enabled=true (git reads GIT_CONFIG_* after every file, so these win; an empty event= or enabled=false in a file is outvoted).
+# Forced only while the root scan script is executable: with the user-folder fallback its own pre-push runs the scan, and with neither
+# folder hook.noscanner refuses every push. Same shape as the loop above, once per entry: a launchd-set entry is kept, a scrubbed KEY_i
+# whose VALUE_i is the scan path is repaired, else the entry is APPENDED at index COUNT.
+# Undo: `sh undo-user.sh --command-only` in ~/.local/share/ggshield-hooks-src, or revert the dotfiles commit and chezmoi apply.
+_ggp="__PREFIX__/ggshield-prepush-scan"
+if [ -x "$_ggp" ]; then
+  for _ggw in "hook.ggscan.command $_ggp" "hook.ggscan.event pre-push" "hook.ggscan.enabled true" "hook.pre-push.enabled true"; do
+    _ggwk=${_ggw%% *} _ggwv=${_ggw#* }
+    _ggn=${GIT_CONFIG_COUNT:-0}
+    case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+    _ggi=0 _ggf=
+    while [ "$_ggi" -lt "$_ggn" ]; do
+      eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
+      if [ "$_ggv" = "$_ggwv" ]; then
+        if [ -z "$_ggs" ] && [ "$_ggwk" = hook.ggscan.command ]; then eval "export GIT_CONFIG_KEY_$_ggi=$_ggwk"; _ggk=$_ggwk; fi
+        [ "$_ggk" = "$_ggwk" ] && _ggf=1
+      fi
+      _ggi=$((_ggi + 1))
+    done
+    if [ -z "$_ggf" ]; then
+      eval "export GIT_CONFIG_KEY_$_ggn=\$_ggwk GIT_CONFIG_VALUE_$_ggn=\$_ggwv"
+      export GIT_CONFIG_COUNT=$((_ggn + 1))
+    fi
+  done
+fi
+unset _ggp _ggw _ggwk _ggwv _ggn _ggi _ggf _ggk _ggv _ggs
+# END forced-scan-command
+ZEOF
+fi
+
+GC="git config --file $GITCONF"
+$GC core.hooksPath "$PREFIX" || exit 1
+$GC --replace-all hook.ggscan.event pre-push || exit 1
+# 5 Dec 2026: the command is forced in the environment, never set in a file (--unset-all: exit 5 is "was not there", fine)
+$GC --unset-all hook.ggscan.command; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "apply-user.sh: could not remove hook.ggscan.command from $GITCONF (git config exit $rc)" >&2; exit 1; }
+
+if [ -n "$RENDER" ]; then
+    awk '/^_ggh=/ {p=1} p {print} /^unset _ggh / {p=0}' "$ZSHENV" > "$RENDER/zshenv-guard.r7"
+    echo "rendered into $RENDER (nothing live was changed)"
+    exit 0
+fi
+
+# round 10, changed 5 Dec 2026: the event in each fixed-path git's system config; the command is removed from it (forced in the environment instead).
+# A failure here warns; it does not stop the install.
+# gforced GIT ARGS...: GIT with no HOME and exactly the five forced entries (each one quoted word; round 2 replaced the word-split $FORCED string)
+gforced() { _g=$1; shift
+    env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_COUNT=5 \
+        GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$PREFIX" \
+        GIT_CONFIG_KEY_1=hook.ggscan.command GIT_CONFIG_VALUE_1="$PREFIX/ggshield-prepush-scan" \
+        GIT_CONFIG_KEY_2=hook.ggscan.event GIT_CONFIG_VALUE_2=pre-push \
+        GIT_CONFIG_KEY_3=hook.ggscan.enabled GIT_CONFIG_VALUE_3=true \
+        GIT_CONFIG_KEY_4=hook.pre-push.enabled GIT_CONFIG_VALUE_4=true \
+        $GENV "$_g" "$@"
+}
+for g in $SYSGITS; do
+    [ -x "$g" ] || continue
+    sf=$(dirname "$(dirname "$g")")/etc/gitconfig
+    if [ -f "$sf" ] && [ ! -e "$sf.bak-ggscan-forced-20261205" ]; then cp -p "$sf" "$sf.bak-ggscan-forced-20261205" || echo "apply-user.sh: WARNING: cannot back up $sf" >&2; fi
+    if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.event pre-push; then
+        env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --unset-all hook.ggscan.command; rc=$?
+        if [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]; then echo "apply-user.sh: hook.ggscan.event written, hook.ggscan.command removed in the system config of $g"
+        else echo "apply-user.sh: WARNING: could not remove hook.ggscan.command from the system config of $g (git config exit $rc)" >&2; fi
+    else
+        echo "apply-user.sh: WARNING: could not write hook.ggscan to the system config of $g" >&2
+    fi
+    # no HOME, no forced environment: any file origin left is a copy (only the origin column is printed, never the value)
+    left=$(env -i PATH=/usr/bin:/bin HOME=/nonexistent $GENV "$g" config --show-origin --get-all hook.ggscan.command 2>/dev/null | awk -F'\t' '{print $1}' | sort -u | tr '\n' ' ')
+    if [ -z "$left" ]; then echo "apply-user.sh: $g: no config file holds hook.ggscan.command"
+    else echo "apply-user.sh: WARNING: $g still reads hook.ggscan.command from: $left(a root-owned /etc/gitconfig copy is not the user's to remove)" >&2; fi
+    # with the forced entries: each of the four hook keys has one value from "command line:" (the command: only that one value at all)
+    for hk in hook.ggscan.command hook.ggscan.event hook.ggscan.enabled hook.pre-push.enabled; do
+        got=$(gforced "$g" config --show-origin --get-all "$hk" 2>/dev/null | awk -F'\t' '$1 == "command line:" {n++} END {print n + 0}')
+        case $got in
+        1) echo "apply-user.sh: $g: with the forced environment $hk comes from the command line once" ;;
+        *) echo "apply-user.sh: WARNING: $g: with the forced environment $hk comes from the command line $got times, not once" >&2 ;;
+        esac
+    done
+done
+
+if [ "$LAUNCHCTL" -eq 1 ]; then
+    # same command the agent runs at load (it keeps its own guard for a foreign GIT_CONFIG_COUNT), so a GUI app started from now on sees the new folder
+    cmd=$(plutil -extract ProgramArguments.2 raw -o - "$PLIST") && /bin/sh -c "$cmd" || echo "apply-user.sh: could not re-set the launchd variables (they apply at next login)" >&2
+fi
+echo "apply-user.sh: done. Backups: $ZSHENV.bak-r7 $PLIST.bak-r7 $GITCONF.bak-r7 (and *.bak-ggscan-forced-20261205 beside them)"
+echo "Shells and apps started BEFORE this keep their old GIT_CONFIG_* environment (no forced scan command) until they restart; the old user-owned folder is left in place for them."

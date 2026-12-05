@@ -96,3 +96,6 @@ Library
 .config/claude-accounts
 .local/state/claude-accounts
 {{- end }}
+
+# The ggshield scan's installer package (root-installed scripts and their tests): kept here for review, never deployed by chezmoi.
+ggscan

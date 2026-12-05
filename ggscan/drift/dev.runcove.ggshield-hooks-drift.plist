@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.runcove.ggshield-hooks-drift</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/env</string>
+		<string>-i</string>
+		<string>HOME=/Users/jeremy.brown</string>
+		<string>/bin/sh</string>
+		<string>/Users/jeremy.brown/.local/share/ggshield-hooks-src/drift/ggshield-hooks-drift.sh</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>3600</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ExitTimeOut</key>
+	<integer>20</integer>
+	<key>StandardErrorPath</key>
+	<string>/Users/jeremy.brown/Library/Logs/ggshield-hooks-drift.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/jeremy.brown/Library/Logs/ggshield-hooks-drift.log</string>
+</dict>
+</plist>
