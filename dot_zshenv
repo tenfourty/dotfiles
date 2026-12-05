@@ -65,29 +65,34 @@ if [ -n "$_ggx" ]; then
   export GIT_CONFIG_COUNT=$((_ggn + 1))
 fi
 unset _ggr _ggu _ggh _ggx _ggn _ggi _ggf _ggk _ggv _ggs
-# BEGIN forced-scan-command (5 Dec 2026, d_01M92AS0AS5SMWCFEEJTW0ZC3K)
-# hook.ggscan.command joins core.hooksPath in the forced list, so no config file the user owns can point the push scan elsewhere
-# (Homebrew git reads only a user-owned system file). Forced only while the root scan script is executable: with the user-folder
-# fallback its own pre-push runs the scan, and with neither folder hook.noscanner refuses every push. Same shape as the loop above:
-# a launchd-set entry is kept, a scrubbed KEY_i whose VALUE_i is the scan path is repaired, else the entry is APPENDED at index COUNT.
+# BEGIN forced-scan-command (5 Dec 2026, d_01M92AS0AS5SMWCFEEJTW0ZC3K; round 2: four entries)
+# Four hook entries join core.hooksPath in the forced list, so no config file (the user's or a repo's own .git/config) can point the push
+# scan elsewhere or switch it off: hook.ggscan.command (the scan script), hook.ggscan.event=pre-push, hook.ggscan.enabled=true and
+# hook.pre-push.enabled=true (git reads GIT_CONFIG_* after every file, so these win; an empty event= or enabled=false in a file is outvoted).
+# Forced only while the root scan script is executable: with the user-folder fallback its own pre-push runs the scan, and with neither
+# folder hook.noscanner refuses every push. Same shape as the loop above, once per entry: a launchd-set entry is kept, a scrubbed KEY_i
+# whose VALUE_i is the scan path is repaired, else the entry is APPENDED at index COUNT.
 # Undo: `sh undo-user.sh --command-only` in ~/.local/share/ggshield-hooks-src, or revert the dotfiles commit and chezmoi apply.
 _ggp="/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan"
 if [ -x "$_ggp" ]; then
-  _ggn=${GIT_CONFIG_COUNT:-0}
-  case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
-  _ggi=0 _ggf=
-  while [ "$_ggi" -lt "$_ggn" ]; do
-    eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
-    if [ "$_ggv" = "$_ggp" ]; then
-      if [ -z "$_ggs" ]; then eval "export GIT_CONFIG_KEY_$_ggi=hook.ggscan.command"; _ggk=hook.ggscan.command; fi
-      [ "$_ggk" = hook.ggscan.command ] && _ggf=1
+  for _ggw in "hook.ggscan.command $_ggp" "hook.ggscan.event pre-push" "hook.ggscan.enabled true" "hook.pre-push.enabled true"; do
+    _ggwk=${_ggw%% *} _ggwv=${_ggw#* }
+    _ggn=${GIT_CONFIG_COUNT:-0}
+    case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+    _ggi=0 _ggf=
+    while [ "$_ggi" -lt "$_ggn" ]; do
+      eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
+      if [ "$_ggv" = "$_ggwv" ]; then
+        if [ -z "$_ggs" ] && [ "$_ggwk" = hook.ggscan.command ]; then eval "export GIT_CONFIG_KEY_$_ggi=$_ggwk"; _ggk=$_ggwk; fi
+        [ "$_ggk" = "$_ggwk" ] && _ggf=1
+      fi
+      _ggi=$((_ggi + 1))
+    done
+    if [ -z "$_ggf" ]; then
+      eval "export GIT_CONFIG_KEY_$_ggn=\$_ggwk GIT_CONFIG_VALUE_$_ggn=\$_ggwv"
+      export GIT_CONFIG_COUNT=$((_ggn + 1))
     fi
-    _ggi=$((_ggi + 1))
   done
-  if [ -z "$_ggf" ]; then
-    eval "export GIT_CONFIG_KEY_$_ggn=hook.ggscan.command GIT_CONFIG_VALUE_$_ggn=\$_ggp"
-    export GIT_CONFIG_COUNT=$((_ggn + 1))
-  fi
 fi
-unset _ggp _ggn _ggi _ggf _ggk _ggv _ggs
+unset _ggp _ggw _ggwk _ggwv _ggn _ggi _ggf _ggk _ggv _ggs
 # END forced-scan-command
