@@ -196,13 +196,13 @@ scans() { # LABEL EXPECT ENV...  : a clean unpushed commit, then push under the 
 GGP=$STUB:/usr/bin:/bin
 # the global ~/.gitconfig of the fake home has the hook (apply-user.sh not run here: put it in by hand), the system stand-in has the same
 printf '[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n' "$P5" > "$W/gc-global"
-scans "hook in BOTH files (global and system), normal" 1 PATH=$GGP GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_SYSTEM="$EG3"
-scans "system file only, GIT_CONFIG_GLOBAL=/dev/null" 1 PATH=$GGP GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$EG3"
-scans "system file only, HOME=/nonexistent" 1 PATH=$GGP HOME=/nonexistent GIT_CONFIG_SYSTEM="$EG3"
-scans "system file only, env -i with PATH only (no HOME)" 1 -i PATH=$GGP GIT_CONFIG_SYSTEM="$EG3"
-scans "global file only (system hook gone), GIT_CONFIG_NOSYSTEM=1 (the global one still scans)" 1 PATH=$GGP GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_NOSYSTEM=1
-scans "LIMIT: both gone (GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL=/dev/null), no forced env" 0 PATH=$GGP GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-scans "LIMIT: GIT_CONFIG_SYSTEM=/dev/null and no global, no forced env" 0 PATH=$GGP GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+scans "hook in BOTH files (global and system), normal" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_SYSTEM="$EG3"
+scans "system file only, GIT_CONFIG_GLOBAL=/dev/null" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$EG3"
+scans "system file only, HOME=/nonexistent" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$EG3"
+scans "system file only, env -i with PATH only (no HOME)" 1 -i PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_SYSTEM="$EG3"
+scans "global file only (system hook gone), GIT_CONFIG_NOSYSTEM=1 (the global one still scans)" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_NOSYSTEM=1
+scans "LIMIT: both gone (GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL=/dev/null), no forced env" 0 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+scans "LIMIT: GIT_CONFIG_SYSTEM=/dev/null and no global, no forced env" 0 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 fi
 fi
 
