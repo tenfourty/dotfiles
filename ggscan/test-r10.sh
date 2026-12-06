@@ -90,6 +90,7 @@ else bad "4a ($V) newline-named entry not refused (rc=$RC; staged: $(grep -c '==
 fi
 
 # stub ggshield for the scan-count rows (the same one test-r8.sh 5c extracts)
+HKT=$W/hk-test.$$   # round 4: one rendered copy per run (render-once, but a copy left by an earlier run is never reused)
 stub() { STUB5=$W/stub5; mkdir -p "$STUB5"
 python3 -I - "$TREE/files/ggshield-hookchain-test.sh" "$STUB5/ggshield" <<'PYEOF'
 import sys, os
@@ -97,7 +98,7 @@ s = open(sys.argv[1]).read()
 a = s.index("#!/usr/bin/env python3"); b = s.index("PYEOF", a)
 open(sys.argv[2], "w").write(s[a:b]); os.chmod(sys.argv[2], 0o755)
 PYEOF
-. "$SRC/render-test-scan.sh"; [ -d "$W/hk-test" ] || render_hooks_copy "$TREE/files" "$W/hk-test" "$STUB5:/usr/local/bin:/usr/bin" || exit 2   # round 3: the scan has no tool-folder override; these rows run a TEST COPY that names the stub
+. "$SRC/render-test-scan.sh"; [ -d "$HKT" ] || render_hooks_copy "$TREE/files" "$HKT" "$STUB5:/usr/local/bin:/usr/bin" || exit 2   # round 3: the scan has no tool-folder override; these rows run a TEST COPY that names the stub
 rep5=$W/rep9; mkdir -p "$rep5"; git init -q --bare "$rep5.git"; git init -q -b main "$rep5"
 ( cd "$rep5" && git config commit.gpgsign false && git config user.email t@t && git config user.name t && git remote add origin "$rep5.git" && echo base > b && git add b && git commit -q -m base --no-verify && git push -q origin main --no-verify </dev/null )
 SL5=$W/scans9.log; n5=0; }
@@ -106,7 +107,7 @@ push9() { # LABEL EXPECT [git -c args] : a clean commit, push with the forced fo
     ( cd "$rep5" && echo "c$n5" > "c$n5.txt" && git add . && git commit -q -m "c$n5" --no-verify ) </dev/null
     : > "$SL5"
     ( cd "$rep5" && env -i PATH="$STUB5:/opt/homebrew/bin:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$W/hk-test" git "$@" push -q origin main </dev/null >/dev/null 2>&1 )
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$HKT" git "$@" push -q origin main </dev/null >/dev/null 2>&1 )
     got=$(grep -c '^scan$' "$SL5")
     [ "$got" = "$exp" ] && ok "$lab ($V): $got scan(s)" || bad "$lab ($V): expected $exp scan(s), got $got"
 }

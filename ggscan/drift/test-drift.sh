@@ -30,7 +30,7 @@ fresh() { # $T/root (a copy of the pin), $T/home, $T/state, a qd stub that logs 
     # a git that ignores this Mac's real /etc/gitconfig (the installed hook sets hook.ggscan.command there since 3 Dec)
     printf '#!/bin/sh\nGIT_CONFIG_SYSTEM="%s/sys1" exec /usr/bin/git "$@"\n' "$T" > "$T/bin/git1"; chmod 755 "$T/bin/git1"; : > "$T/sys1"
     : > "$T/posts"
-    LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN=
+    LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN= TOOLD= LDEV=
 }
 zshenv() { # KEY VALUE [EXTRA LINE]: the scratch ~/.zshenv, with the same forced pairs as the real one (round 9: COUNT 5, KEY_1 the scan command, KEY_2..4 event, enabled, hook.pre-push.enabled) and the old-style _ggh line
     printf '_ggh="%s"\nexport GIT_CONFIG_COUNT=5 GIT_CONFIG_KEY_0=%s GIT_CONFIG_VALUE_0=%s GIT_CONFIG_KEY_1=hook.ggscan.command GIT_CONFIG_VALUE_1=%s/ggshield-prepush-scan GIT_CONFIG_KEY_2=hook.ggscan.event GIT_CONFIG_VALUE_2=pre-push GIT_CONFIG_KEY_3=hook.ggscan.enabled GIT_CONFIG_VALUE_3=true GIT_CONFIG_KEY_4=hook.pre-push.enabled GIT_CONFIG_VALUE_4=true\n' "$T/root" "$1" "$2" "$T/root" > "$T/home/.zshenv"
@@ -44,7 +44,7 @@ run() { # prints the exit code; output in $T/out
       GGDRIFT_L_GIT_CONFIG_KEY_1=$L_KEY1 GGDRIFT_L_GIT_CONFIG_VALUE_1=$L_VAL1 \
       GGDRIFT_L_GIT_CONFIG_KEY_2=$L_KEY2 GGDRIFT_L_GIT_CONFIG_VALUE_2=$L_VAL2 GGDRIFT_L_GIT_CONFIG_KEY_3=$L_KEY3 GGDRIFT_L_GIT_CONFIG_VALUE_3=$L_VAL3 \
       GGDRIFT_L_GIT_CONFIG_KEY_4=$L_KEY4 GGDRIFT_L_GIT_CONFIG_VALUE_4=$L_VAL4 \
-      GGDRIFT_L_GIT_CONFIG_PARAMETERS="$LPARAMS" GGDRIFT_L_GIT_CONFIG_GLOBAL="$LGLOBAL" GGDRIFT_L_XDG_CONFIG_HOME="$LXDG" GGDRIFT_L_HOME="$LHOME" GGDRIFT_MANIFEST="${MAN:-$HERE/pinned-manifest}" GGDRIFT_ZB1="$TZ1" GGDRIFT_ZB2="$TZ2" GGDRIFT_USEROWNED="$UOWN" \
+      GGDRIFT_L_GIT_CONFIG_PARAMETERS="$LPARAMS" GGDRIFT_L_GIT_CONFIG_GLOBAL="$LGLOBAL" GGDRIFT_L_XDG_CONFIG_HOME="$LXDG" GGDRIFT_L_HOME="$LHOME" GGDRIFT_TOOLDIR="$TOOLD" GGDRIFT_L_DEVELOPER_DIR="$LDEV" GGDRIFT_MANIFEST="${MAN:-$HERE/pinned-manifest}" GGDRIFT_ZB1="$TZ1" GGDRIFT_ZB2="$TZ2" GGDRIFT_USEROWNED="$UOWN" \
       /usr/bin/timeout 120 sh "$SCRIPT" --test </dev/null > "$T/out" 2>&1; echo $?)
 }
 posts() { wc -l < "$T/posts" | tr -d ' '; }
@@ -198,6 +198,19 @@ grep -q 'zsh -c: git is not a plain command' "$T/out"; chk $? 1 ".zshrc function
 alarm ".zprofile defines a git alias" 'echo "alias git=\"git -c hook.ggscan.enabled=false\"" > "$T/home/.zprofile"' 'zsh -l -i -c: git is not a plain command'
 alarm ".zshenv moves ZDOTDIR to a folder with a .zshrc that exports a second key" 'mkdir -p "$T/zd"; echo "export GIT_CONFIG_PARAMETERS=\"x\"" > "$T/zd/.zshrc"; zshenv core.hooksPath "$T/root" "export ZDOTDIR=$T/zd"' 'zsh -l -i -c: the start-up files export GIT_CONFIG_PARAMETERS'
 alarm ".zshenv exports GGSHIELD_TOOL_DIRS (the scan reads no such variable since round 3; an export is a sign of someone steering it)" 'zshenv core.hooksPath "$T/root" "export GGSHIELD_TOOL_DIRS=/tmp/x"' 'zsh -c: the start-up files export GGSHIELD_TOOL_DIRS'
+# round 4 (6 Dec 2026, security B1/B2): DEVELOPER_DIR, SDKROOT and TOOLCHAINS (they steer /usr/bin/python3) are reported like GGSHIELD_*; the scan's tools are checked by realpath
+alarm ".zshenv exports DEVELOPER_DIR" 'zshenv core.hooksPath "$T/root" "export DEVELOPER_DIR=/tmp/x"' 'zsh -c: the start-up files export DEVELOPER_DIR'
+alarm ".zshenv exports TOOLCHAINS" 'zshenv core.hooksPath "$T/root" "export TOOLCHAINS=com.x"' 'zsh -c: the start-up files export TOOLCHAINS'
+alarm "launchd sets DEVELOPER_DIR" 'LDEV=/tmp/x' 'launchd sets DEVELOPER_DIR'
+tools() { mkdir -p "$T/tools"; printf '\000\001binary' > "$T/tools/ggshield-real"; chmod 755 "$T/tools/ggshield-real"; ln -s ggshield-real "$T/tools/ggshield"; printf '#!/bin/sh\n' > "$T/tools/python3"; chmod 755 "$T/tools/python3"; TOOLD=$T/tools; }
+fresh; tools; rc=$(run); chk "$rc" 0 "tools: a root-owned ggshield (through a symlink) and python3: clean"
+alarm "tools: ggshield resolves (through a symlink) to a file the user owns" 'tools; UOWN=$(/usr/bin/readlink -f "$T/tools/ggshield")' "the scan's ggshield .*resolves to .*ggshield-real, which is not root-owned"
+alarm "tools: python3 is not root-owned" 'tools; UOWN=$(/usr/bin/readlink -f "$T/tools/python3")' "the scan's python3 .*which is not root-owned"
+alarm "tools: no python3" 'tools; rm -f "$T/tools/python3"' "the scan's python3 .*is missing or cannot be resolved"
+alarm "tools: no ggshield" 'tools; rm -f "$T/tools/ggshield"' "the scan's ggshield .*is missing or cannot be resolved"
+alarm "tools: ggshield is a script that starts through env" 'tools; rm -f "$T/tools/ggshield-real"; printf "#!/usr/bin/env python3\n" > "$T/tools/ggshield-real"; chmod 755 "$T/tools/ggshield-real"' 'finds its interpreter on PATH'
+alarm "tools: ggshield is a script whose interpreter the user owns" 'tools; printf "#!%s/tools/python3\n" "$T" > "$T/tools/ggshield-real"; UOWN=$(/usr/bin/readlink -f "$T/tools/python3")' "the scan's python3 .*which is not root-owned"
+alarm "tools: ggshield is a script whose interpreter is not root-owned (its own finding)" 'tools; cp "$T/tools/python3" "$T/tools/py2"; printf "#!%s/tools/py2\n" "$T" > "$T/tools/ggshield-real"; UOWN=$(/usr/bin/readlink -f "$T/tools/py2")' "the scan's ggshield's interpreter .*which is not root-owned"
 alarm ".zshrc exits 7" 'echo "exit 7" > "$T/home/.zshrc"' 'zsh -l -i -c: the probe exited 7'
 alarm ".zshrc hangs" 'TZ1=3 TZ2=4; echo "sleep 40" > "$T/home/.zshrc"' 'zsh -l -i -c probe inconclusive: timed out (load'
 fresh; printf 'echo "hello banner"\necho "@@P@@NOISE=1"\necho "@@P@@WHENCEW=git: function"\n' > "$T/home/.zshrc"; rc=$(run); chk "$rc" 0 "a start-up banner is harmless: clean"

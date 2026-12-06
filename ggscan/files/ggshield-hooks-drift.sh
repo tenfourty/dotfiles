@@ -73,6 +73,10 @@
 #     can swap the client for one that posts nothing, or plant the signature of a real finding so that it is never alerted again; the
 #     check then runs, finds drift and reports nothing. A dead-man reader on STATE/last-clean (runcove-0cn27.256.3) would show the
 #     silence, not prevent it.
+#   - Round 4 (6 Dec 2026): section 5 below DOES look at the scan's tools, by realpath: /usr/local/bin/ggshield, the interpreter its first line names (none
+#     for a compiled binary; `#!/usr/bin/env` is itself a finding) and /usr/local/bin/python3 must resolve to regular files owned by root. It does NOT test
+#     group-writability of the target (a Python.framework python3.12 is root:admin 0775 on this Mac), so a member of admin can still replace one. DEVELOPER_DIR,
+#     SDKROOT and TOOLCHAINS (which steer /usr/bin/python3, the Xcode shim; the scan no longer uses it and unsets them) are reported like GGSHIELD_* above.
 #   - the scan's own tools (round 2, 5 Dec 2026): ggshield-prepush-scan takes ggshield from /usr/local/bin and python3 from /usr/local/bin
 #     or /usr/bin, not from PATH, so a file dropped into ~/.local/bin or a mise shim no longer stands in for the scanner. This check does
 #     not look at those two files: /usr/local/bin is root-owned but not part of the manifest, so a root-run installer, brew or
@@ -243,7 +247,7 @@ fi
 lget() { # NAME: launchd's value
     if [ "$TEST" -eq 1 ]; then eval "printf '%s' \"\${GGDRIFT_L_$1-}\""; else to 10 /bin/launchctl getenv "$1" </dev/null 2>/dev/null; fi
 }
-for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME; do
+for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME DEVELOPER_DIR SDKROOT TOOLCHAINS; do
     [ -z "$(lget $nm)" ] || d "launchd sets $nm (value not shown): it overrides or hides git config"
 done
 lh=$(lget HOME); [ -z "$lh" ] || [ "$lh" = "$GH" ] || d "launchd sets HOME to something other than $GH (value not shown): git reads another home's config"
@@ -310,7 +314,7 @@ echo "@@P@@WHENCEW=$(whence -w git)"
 echo "@@P@@WHENCEP=$(whence -p git)"
 echo "@@P@@HOMEV=$HOME"
 echo "@@P@@XDGV=${XDG_CONFIG_HOME+set}"
-/usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_|GGSHIELD_)' | /usr/bin/sed 's/^/@@P@@ENV /'
+/usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_|GGSHIELD_|DEVELOPER_DIR$|SDKROOT$|TOOLCHAINS$)' | /usr/bin/sed 's/^/@@P@@ENV /'
 echo "@@P@@HP=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get core.hooksPath)"
 echo "@@P@@HC=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.command | /usr/bin/tr '\n' '|')"
 echo "@@P@@HE=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.event | /usr/bin/tr '\n' '|')"
@@ -520,6 +524,33 @@ HOEOF
     { [ "$hn" -gt 0 ] && [ "$hbad" -eq 0 ]; } || d "$g: hook.ggscan.command differs from $SCAN (value not shown)"
     [ "$hcl" -eq 1 ] || d "$g: hook.ggscan.command comes from the command line (the forced environment) $hcl times, not exactly once"
 done
+
+# ---- 5 (round 4): the scan's tools by realpath. /usr/local/bin/ggshield may be a symlink (here into /opt/gitguardian): the realpath of it, of the interpreter
+# its first line names, and of python3 must be root-owned. Test mode: only when GGDRIFT_TOOLDIR names the folder (root is not checked there, except
+# that GGDRIFT_USEROWNED names a realpath to treat as user-owned, as for the other files).
+TOOLDIR=/usr/local/bin; [ "$TEST" -eq 1 ] && TOOLDIR=${GGDRIFT_TOOLDIR:-}
+rootowned() { # a realpath: owned by root (test mode: unless it is the one file GGDRIFT_USEROWNED names)
+    if [ "$TEST" -eq 1 ]; then [ -z "$UO" ] || [ "$1" != "$UO" ]; else [ "$(stat -f %u "$1" 2>/dev/null)" = 0 ]; fi
+}
+realtool() { # LABEL PATH : prints the realpath; a finding when it is not a regular root-owned file
+    _r=$(to 10 /usr/bin/readlink -f "$2" </dev/null 2>/dev/null)
+    case $_r in /*) ;; *) d "the scan's $1 ($(cap "$2")) is missing or cannot be resolved"; return 1 ;; esac
+    [ -f "$_r" ] && [ -x "$_r" ] || { d "the scan's $1 ($(cap "$2")) does not resolve to an executable regular file ($(cap "$_r"))"; return 1; }
+    rootowned "$_r" || d "the scan's $1 ($(cap "$2")) resolves to $(cap "$_r"), which is not root-owned ($(stat -f %Su:%Sg "$_r"))"
+    printf '%s\n' "$_r"
+}
+if [ -n "$TOOLDIR" ]; then
+    ggr=$(realtool ggshield "$TOOLDIR/ggshield")
+    if [ -n "$ggr" ] && [ "$(LC_ALL=C head -c 2 "$ggr" 2>/dev/null)" = '#!' ]; then
+        ggi=$(LC_ALL=C head -n 1 "$ggr" | sed 's/^#![[:space:]]*//' | awk '{print $1}')
+        case $ggi in
+        /usr/bin/env | */env) d "the scan's ggshield starts through $(cap "$ggi"), which finds its interpreter on PATH" ;;
+        /*) realtool "ggshield's interpreter" "$ggi" >/dev/null ;;
+        *) d "the scan's ggshield names an interpreter that is not an absolute path" ;;
+        esac
+    fi
+    realtool python3 "$TOOLDIR/python3" >/dev/null
+fi
 
 # ---- verdict, marker, alert
 post() { # TEXT

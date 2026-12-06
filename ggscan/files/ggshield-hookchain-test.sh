@@ -46,8 +46,8 @@ chmod +x "$ROOT/bin/ggshield"
 # the folder under test, whose scan has its one tool-folder line rewritten to name the stub's folder first; everything below (HK) is that copy.
 # Row TC1 shows the copy differs from the folder under test in that line only. The folder under test itself is never run with a stub.
 HK_SRC=$HK; HK=$ROOT/hk
-PRODLINE='_ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin:/usr/bin)'
-TESTLINE="_ggshield_gg=\$(_ggshield_find ggshield $ROOT/bin:/usr/local/bin:/usr/bin); _ggshield_py=\$(_ggshield_find python3 $ROOT/bin:/usr/local/bin:/usr/bin)"
+PRODLINE='_ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin); _ggshield_test_env='
+TESTLINE="_ggshield_gg=\$(_ggshield_find ggshield $ROOT/bin:/usr/local/bin:/usr/bin); _ggshield_py=\$(_ggshield_find python3 $ROOT/bin:/usr/local/bin:/usr/bin); _ggshield_test_env='SCANLOG R15LOG R15KEYS R15PATHSPEC STUBVER STUBREASON STUBEXTRA STUBDROPENT STUBERR STUBDROP'"
 cp -RP "$HK_SRC" "$HK" || exit 2
 nprod=0
 while IFS= read -r l || [ -n "$l" ]; do

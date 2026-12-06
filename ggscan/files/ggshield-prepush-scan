@@ -86,12 +86,19 @@ fi
 
 # Round 2 (5 Dec 2026, security finding 3): ggshield and python3 are NOT looked up on the caller's PATH, where the user's own ~/.local/bin
 # (first in dot_zshenv's PATH) or a mise shim could stand in for the scanner. They are taken from fixed, root-owned locations:
-# ggshield from /usr/local/bin, python3 from /usr/local/bin and then /usr/bin. Nothing else is tried, so a ggshield that lives only
-# under /opt/homebrew (user-owned) or ~/.local refuses the push. Both are then put at the FRONT of PATH for the children (the oversize helper
+# ggshield from /usr/local/bin, python3 from /usr/local/bin only (round 4: /usr/bin is gone, see below). Nothing else is tried, so a ggshield that lives only
+# under /opt/homebrew (user-owned) or ~/.local refuses the push, EXCEPT through a symlink: _ggshield_find follows one, so /usr/local/bin/ggshield
+# may point elsewhere (here /opt/gitguardian/ggshield-1.57.0/ggshield). The scan does not look where it points; install.sh (as root) and the drift check
+# (ggshield-hooks-drift.sh) verify that the realpath of ggshield, of the interpreter its first line names, and of python3 are root-owned (round 4). Both are then put at the FRONT of PATH for the children (the oversize helper
 # starts `ggshield` by name). Round 3 (6 Dec 2026, security's ruling on round 2): there is NO override. Round 2 had a test-only
 # variable that replaced both lists; any variable the pusher can set is a way to choose the scanner, so it is gone from this file. The suites
 # run a TEST COPY of this file whose one tool-folder line below is rewritten to name their stub's folder (ggscan/render-test-scan.sh, and the same
 # few lines in ggshield-hookchain-test.sh, which install.sh runs); the installed file is never that copy.
+# Round 4 (6 Dec 2026, security's read of round 3). B1: /usr/bin/python3 on macOS is the Xcode shim, and DEVELOPER_DIR, SDKROOT and TOOLCHAINS in the
+# pusher's environment choose the real interpreter it starts, so /usr/bin is not a fixed interpreter and is NOT in the list: with no python3 in
+# /usr/local/bin the scan refuses the push (it never falls back). The three variables are unset here, before the lookup, so that nothing the scan starts
+# (git, the precheck, the ls-remote wrapper) sees them either; the judge and the oversize helper run under an allowlisted environment (below).
+unset DEVELOPER_DIR SDKROOT TOOLCHAINS
 _ggshield_find() { # NAME DIR[:DIR...] : the first executable regular file NAME in the colon-separated absolute folders, as an absolute path (the positional parameters are the hook's own: not touched)
     _ggshield_n=$1; _ggshield_rest=$2
     while [ -n "$_ggshield_rest" ]; do
@@ -102,18 +109,38 @@ _ggshield_find() { # NAME DIR[:DIR...] : the first executable regular file NAME 
     done
     return 1
 }
-_ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin:/usr/bin)
+_ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin); _ggshield_test_env=
 if [ -z "$_ggshield_gg" ]; then
     echo 'ggshield: not found in /usr/local/bin, so the push is refused' >&2
     exit 1
 fi
 if [ -z "$_ggshield_py" ]; then
-    echo 'ggshield: python3 not found in /usr/local/bin or /usr/bin, so the push is refused' >&2
+    echo 'ggshield: python3 not found in /usr/local/bin, so the push is refused' >&2
     exit 1
 fi
-PATH=$(dirname "$_ggshield_gg"):$(dirname "$_ggshield_py"):$PATH; export PATH
+PATH=${_ggshield_gg%/*}:${_ggshield_py%/*}:$PATH; export PATH
 
-_ggshield_dir=$(cd "$(dirname "$0")" && pwd) || {
+# Round 4 (B2): the judge and the oversize helper (and so ggshield, which they start) run under an allowlisted environment, `env -i` plus the names
+# below, so the caller's PYTHONPATH, PYTHONHOME, HTTPS_PROXY, REQUESTS_CA_BUNDLE, SSL_CERT_FILE and the like reach neither the helpers nor ggshield. What is
+# passed: HOME (ggshield's login), a fixed PATH (the two tool folders, the folder of the git that is pushing, then the system folders), LANG, the
+# git pins set by _ggshield_pin_git_env, GIT_DIR and the like (the repository the push reads), and the two GITGUARDIAN_ names the scan sets itself.
+# _ggshield_test_env is empty in the installed file: the suites' rendered test copy names the few extra variables their stubs read (render-test-scan.sh).
+_ggshield_git=$(command -v git); case $_ggshield_git in /*) _ggshield_gitdir=${_ggshield_git%/*} ;; *) _ggshield_gitdir=/usr/bin ;; esac
+_ggshield_cpath=${_ggshield_gg%/*}:${_ggshield_py%/*}:$_ggshield_gitdir:/usr/bin:/bin:/usr/sbin:/sbin
+_ggshield_keep='GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_ATTR_NOSYSTEM GIT_ATTR_SOURCE
+ GIT_NO_REPLACE_OBJECTS GIT_LITERAL_PATHSPECS GIT_GRAFT_FILE GIT_CONFIG_COUNT GITGUARDIAN_DONT_LOAD_ENV GITGUARDIAN_INSTANCE'
+_ggshield_i=0
+while [ "$_ggshield_i" -lt 20 ]; do _ggshield_keep="$_ggshield_keep GIT_CONFIG_KEY_$_ggshield_i GIT_CONFIG_VALUE_$_ggshield_i"; _ggshield_i=$((_ggshield_i + 1)); done
+_ggshield_clean() { # CMD ARG...: runs CMD in the allowlisted environment
+    for _n in $_ggshield_keep $_ggshield_test_env; do
+        eval "_s=\${$_n+x}"
+        if [ -n "$_s" ]; then eval "_v=\$$_n"; set -- "$_n=$_v" "$@"; fi
+    done
+    /usr/bin/env -i HOME="${HOME:-/nonexistent}" PATH="$_ggshield_cpath" LANG=en_US.UTF-8 "$@"
+}
+
+case $0 in */*) _ggshield_self=${0%/*} ;; *) _ggshield_self=. ;; esac
+_ggshield_dir=$(cd "$_ggshield_self" && pwd) || {
     echo 'ggshield: cannot find the directory of this hook, so the push is refused' >&2
     exit 1
 }
@@ -252,7 +279,7 @@ _ggshield_scan() (
     # (security, 17 Nov 2026). This is the only instance ggshield is logged in to on this Mac.
     GITGUARDIAN_INSTANCE=https://dashboard.gitguardian.com
     export GITGUARDIAN_INSTANCE
-    _verdict=$("$_ggshield_py" -I "$_ggshield_dir/ggshield-judge.py" --label ggshield "$1" -- "$_ggshield_gg" --config-path "$_ggshield_dir/empty.yaml" 2>"$_ggshield_err" </dev/null)
+    _verdict=$(_ggshield_clean "$_ggshield_py" -I "$_ggshield_dir/ggshield-judge.py" --label ggshield "$1" -- "$_ggshield_gg" --config-path "$_ggshield_dir/empty.yaml" 2>"$_ggshield_err" </dev/null)
     _rc=$?
     cat "$_ggshield_err" >&2
     case "$_rc:$_verdict" in
@@ -262,7 +289,7 @@ _ggshield_scan() (
             ;;
         2:skipped)
             # Only a skipped file: ggshield-oversize.py refuses it unless a reviewed exception names it; its exit is the verdict.
-            "$_ggshield_py" -I "$_ggshield_dir/ggshield-oversize.py" "$_ggshield_err" "$1" </dev/null
+            _ggshield_clean "$_ggshield_py" -I "$_ggshield_dir/ggshield-oversize.py" "$_ggshield_err" "$1" </dev/null
             return
             ;;
     esac

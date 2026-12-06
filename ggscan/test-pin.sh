@@ -49,7 +49,7 @@ else bad "PIN3 (rc=$RC: $(tr '\n' ' ' < "$W/PIN3.out" | cut -c1-140))"; fi
 # PIN4: a folder with ggshield but no python3
 mkdir -p "$W/gg-only"; cp "$A/ggshield" "$W/gg-only/ggshield"
 rm -f "$W/ran"; tcopy PIN4 "$W/gg-only"; scan PIN4
-if ! ran && [ "$RC" -eq 1 ] && grep -q 'python3 not found in /usr/local/bin or /usr/bin' "$W/PIN4.out"; then ok "PIN4 python3 missing from the folders: push refused, nothing ran"
+if ! ran && [ "$RC" -eq 1 ] && grep -q 'python3 not found in /usr/local/bin, so' "$W/PIN4.out"; then ok "PIN4 python3 missing from the folders: push refused, nothing ran"
 else bad "PIN4 (rc=$RC ran=$(ran && echo yes || echo no): $(tr '\n' ' ' < "$W/PIN4.out" | cut -c1-140))"; fi
 # PIN5: the test copy names a folder with working tools (a copy of this Mac's python3 is not needed: /usr/bin has one); the attacker is still first on PATH
 mkdir -p "$W/good"; printf '#!/bin/sh\necho "good-ggshield $*" >> "%s/good-ran"\nexit 0\n' "$W" > "$W/good/ggshield"; chmod 755 "$W/good/ggshield"
@@ -64,5 +64,27 @@ else bad "PIN6 a PATH lookup is left: $(grep -v '^[[:space:]]*#' "$SCAN" | grep 
 SCANF=$SCAN; rm -f "$W/ran"; scan PIN7 GGSHIELD_TOOL_DIRS="$A:/usr/bin"; rc7=$RC
 if ! ran && [ "$rc7" -eq "$(cat "$W/PIN1.rc")" ] && cmp -s "$W/PIN1.out" "$W/PIN7.out"; then ok "PIN7 an exported GGSHIELD_TOOL_DIRS naming an attacker's folder has no effect on the installed scan (rc=$rc7, same output as PIN1, nothing ran)"
 else bad "PIN7 the installed scan honoured GGSHIELD_TOOL_DIRS (rc=$rc7 ran=$(ran && echo yes || echo no): $(tr '\n' ' ' < "$W/PIN7.out" | cut -c1-140))"; fi
+# ---- round 4 (6 Dec 2026, security's read of round 3)
+# PIN8 (B1): /usr/bin/python3 is the Xcode shim and DEVELOPER_DIR, SDKROOT and TOOLCHAINS steer which python3 it starts (a faked Developer folder is not
+# accepted by this Mac's shim, so the row looks at what the interpreter RECEIVES instead). The test copy names a python3 folder whose python3 records those
+# three variables and then runs the real /usr/bin/python3; the scan must have unset them before it started any interpreter.
+mkdir -p "$W/pyrec"; printf '#!/bin/sh\necho "py DEVELOPER_DIR=${DEVELOPER_DIR-unset} SDKROOT=${SDKROOT-unset} TOOLCHAINS=${TOOLCHAINS-unset}" >> "%s/py.env"\nexec /usr/bin/python3 "$@"\n' "$W" > "$W/pyrec/python3"; chmod 755 "$W/pyrec/python3"
+rm -f "$W/ran" "$W/py.env"; tcopy PIN8 "$W/good:$W/pyrec"; scan PIN8 DEVELOPER_DIR="$W/xc" SDKROOT="$W/xc" TOOLCHAINS=com.attacker
+if [ -s "$W/py.env" ] && ! grep -v 'DEVELOPER_DIR=unset SDKROOT=unset TOOLCHAINS=unset' "$W/py.env" | grep -q . && [ "$RC" -eq 0 ]; then ok "PIN8 the interpreter starts with DEVELOPER_DIR, SDKROOT and TOOLCHAINS of the pusher unset ($(wc -l < "$W/py.env" | tr -d ' ') start(s) recorded)"
+else bad "PIN8 (rc=$RC; interpreter saw: $(tr '\n' ' ' < "$W/py.env" 2>/dev/null | cut -c1-200) / $(tr '\n' ' ' < "$W/PIN8.out" | cut -c1-100))"; fi
+# PIN9: the installed scan looks python3 up in /usr/local/bin only, and a missing python3 refuses (PIN4 shows the refusal; here the installed text)
+if grep -q '^_ggshield_gg=.*_ggshield_find python3 /usr/local/bin); _ggshield_test_env=$' "$SCAN" && ! grep -v '^[[:space:]]*#' "$SCAN" | grep -q '/usr/bin/python3\|python3 /usr/local/bin:/usr/bin'; then ok "PIN9 the installed scan's python3 folder list is /usr/local/bin only, with no /usr/bin"
+else bad "PIN9 the installed scan still names /usr/bin for python3"; fi
+# PIN10 (B2, and PIN7 where ggshield actually starts): a pushed commit makes the scan run the judge and so ggshield; the stub records its environment.
+# The caller's PYTHONPATH, PYTHONHOME, HTTPS_PROXY, REQUESTS_CA_BUNDLE, SSL_CERT_FILE, GGSHIELD_TOOL_DIRS and DEVELOPER_DIR must not be in it; HOME must.
+mkdir -p "$W/envgg"; printf '#!/bin/sh\nenv > "%s/gg.env"\nexit 0\n' "$W" > "$W/envgg/ggshield"; chmod 755 "$W/envgg/ggshield"
+git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two || exit 2
+LINE2="refs/heads/main $(git -C "$W/repo" rev-parse HEAD) refs/heads/main $(git -C "$W/repo" rev-parse HEAD~1)"
+tcopy PIN10 "$W/envgg:/usr/bin"; rm -f "$W/gg.env"
+( cd "$W/repo" && printf '%s\n' "$LINE2" | env -i PATH="$A:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    PYTHONPATH="$W/evil" PYTHONHOME="$W/evil" HTTPS_PROXY=http://127.0.0.1:9 REQUESTS_CA_BUNDLE="$W/evil/ca" SSL_CERT_FILE="$W/evil/ca" GGSHIELD_TOOL_DIRS="$A" DEVELOPER_DIR=/Library/Developer/CommandLineTools \
+    sh "$SCANF" origin "$W/remote.git" ) > "$W/PIN10.out" 2>&1 </dev/null
+if [ -s "$W/gg.env" ] && grep -q '^HOME=' "$W/gg.env" && ! grep -Eq '^(PYTHONPATH|PYTHONHOME|HTTPS_PROXY|REQUESTS_CA_BUNDLE|SSL_CERT_FILE|GGSHIELD_TOOL_DIRS|DEVELOPER_DIR)=' "$W/gg.env" && ! ran; then ok "PIN10 ggshield starts under an allowlisted environment: none of the caller's PYTHONPATH, PYTHONHOME, proxy, CA-bundle, GGSHIELD_ or DEVELOPER_DIR variables reach it ($(wc -l < "$W/gg.env" | tr -d ' ') variables)"
+else bad "PIN10 (gg.env: $( [ -s "$W/gg.env" ] && grep -E '^(PYTHONPATH|PYTHONHOME|HTTPS_PROXY|REQUESTS_CA_BUNDLE|SSL_CERT_FILE|GGSHIELD_TOOL_DIRS|DEVELOPER_DIR)=' "$W/gg.env" | tr '\n' ' ' || echo 'ggshield did not start'): $(tr '\n' ' ' < "$W/PIN10.out" | cut -c1-160))"; fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
