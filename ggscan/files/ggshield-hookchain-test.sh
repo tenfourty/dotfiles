@@ -301,7 +301,8 @@ unset GIT_CONFIG_KEY_0; export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK"
 if [ "$rc" -ne 0 ]; then ok "14 scrubbed KEY_0: git refuses the push (rc $rc)"; else bad "14 scrubbed KEY_0: push did not fail"; fi
 eq "14 scrubbed KEY_0: secret not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"
 if [ -n "${ZSHENV_GUARD:-}" ] && [ -f "$ZSHENV_GUARD" ]; then
-    cp "$ZSHENV_GUARD" "$RZ/.zshenv"
+    # round 3: the guard names the folder under test (install.sh pointed its _ggh line at it); the rows below push through the TEST COPY, so the copy points at that
+    sed "s|^_ggh=.*|_ggh=\"$HK\"|" "$ZSHENV_GUARD" > "$RZ/.zshenv"
     : > "$SCANLOG"; env -i PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK" zsh -c 'cd "$1" && git push -q origin main </dev/null 2>&1' _ "$W"; rc=$?
     eq "14 scrubbed KEY_0 + zshenv guard: secret push refused rc" 1 $rc; eq "14 scrubbed KEY_0 + zshenv guard: not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"; eq "14 scrubbed KEY_0 + zshenv guard: scanned exactly once" 1 "$(nscans)"
