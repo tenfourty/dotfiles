@@ -31,13 +31,13 @@ refused() { # CASE EXPECTED-TEXT : exit 1, message names the problem, nothing st
 if want clean; then
 # 1. clean install passes: both test runs inside the installer, then the hookchain test again by hand on the installed folder
 setup clean; run
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'the staged folder: 162 PASS, 0 FAIL' && printf '%s' "$OUT" | grep -q 'the installed folder: 162 PASS, 0 FAIL'; then ok "clean install (162 PASS staged, 162 PASS installed)"
+if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'the staged folder: 164 PASS, 0 FAIL' && printf '%s' "$OUT" | grep -q 'the installed folder: 164 PASS, 0 FAIL'; then ok "clean install (164 PASS staged, 164 PASS installed)"
 else bad "clean install (rc=$RC)"; printf '%s\n' "$OUT" | tail -15; fi
 # same guard file the installer hands the test (rendered from the live config, read only, pointed at the installed scratch folder)
 mkdir "$C/g" && HOME="$FH" sh "$C/apply-user.sh" --prefix "$P" --render "$C/g" >/dev/null 2>&1 && sed "s|^_ggh=.*|_ggh=\"$(cd "$P" && pwd -P)\"|" "$C/g/zshenv-guard.r7" > "$C/g/guard"
 HT=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin ZSHENV_GUARD="$C/g/guard" timeout 600 "$P/ggshield-hookchain-test.sh" "$P" </dev/null 2>&1); hrc=$?
 echo "     hookchain test on the installed scratch folder: $(printf '%s\n' "$HT" | grep -c '^PASS') PASS, $(printf '%s\n' "$HT" | grep -c '^FAIL') FAIL (exit $hrc)"
-[ "$hrc" -eq 0 ] && [ "$(printf '%s\n' "$HT" | grep -c '^PASS')" -eq 162 ] && [ "$(printf '%s\n' "$HT" | grep -c '^FAIL')" -eq 0 ] && ok "hookchain test on the installed folder: 162 PASS" || bad "hookchain test on the installed folder"
+[ "$hrc" -eq 0 ] && [ "$(printf '%s\n' "$HT" | grep -c '^PASS')" -eq 164 ] && [ "$(printf '%s\n' "$HT" | grep -c '^FAIL')" -eq 0 ] && ok "hookchain test on the installed folder: 164 PASS" || bad "hookchain test on the installed folder"
 
 # round 3: the root pin. install.sh writes ggshield-pinned-manifest from its own manifest (0644), lists the drift script beside the hooks, and
 # the drift script (--test, against the installed scratch folder and that pin) is clean; a changed pin file or a changed script is not.

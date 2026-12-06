@@ -97,7 +97,7 @@ s = open(sys.argv[1]).read()
 a = s.index("#!/usr/bin/env python3"); b = s.index("PYEOF", a)
 open(sys.argv[2], "w").write(s[a:b]); os.chmod(sys.argv[2], 0o755)
 PYEOF
-. "$SRC/render-test-scan.sh"; render_hooks_copy "$TREE/files" "$W/hk-test" "$STUB5:/usr/local/bin:/usr/bin" || exit 2   # round 3: the scan has no tool-folder override; these rows run a TEST COPY that names the stub
+. "$SRC/render-test-scan.sh"; [ -d "$W/hk-test" ] || render_hooks_copy "$TREE/files" "$W/hk-test" "$STUB5:/usr/local/bin:/usr/bin" || exit 2   # round 3: the scan has no tool-folder override; these rows run a TEST COPY that names the stub
 rep5=$W/rep9; mkdir -p "$rep5"; git init -q --bare "$rep5.git"; git init -q -b main "$rep5"
 ( cd "$rep5" && git config commit.gpgsign false && git config user.email t@t && git config user.name t && git remote add origin "$rep5.git" && echo base > b && git add b && git commit -q -m base --no-verify && git push -q origin main --no-verify </dev/null )
 SL5=$W/scans9.log; n5=0; }
