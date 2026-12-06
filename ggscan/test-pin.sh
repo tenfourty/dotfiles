@@ -120,6 +120,30 @@ for kv in 'core.sshCommand=/bin/false' 'http.proxy=http://127.0.0.1:9' 'http.ssl
     if [ "$rcx" -eq 1 ] && grep -q 'sets the transport used to list the remote' "$W/PIN14.out"; then ok "PIN14 repository config $k refuses the push"
     else bad "PIN14 repository config $k (rc=$rcx: $(tr '\n' ' ' < "$W/PIN14.out" | cut -c1-140))"; fi
 done
+# PIN14 (round 6, security F1): the same keys in the GLOBAL file (the caller's GIT_CONFIG_GLOBAL, or the file HOME and XDG_CONFIG_HOME point at) refuse the push too, per-URL keys included
+for kv in 'http.proxy=http://127.0.0.1:9' 'http.https://h/.proxy=http://127.0.0.1:9' 'http.https://h/.sslVerify=false' 'http.https://h/.sslCAInfo=/tmp/x' 'core.sshCommand=/bin/false'; do
+    k=${kv%%=*}; v=${kv#*=}; rm -f "$W/g.cfg"; git config --file "$W/g.cfg" "$k" "$v"
+    scan PIN14g GIT_CONFIG_GLOBAL="$W/g.cfg"; rcx=$RC
+    if [ "$rcx" -eq 1 ] && grep -q 'sets the transport used to list the remote' "$W/PIN14g.out"; then ok "PIN14 global config $k refuses the push"
+    else bad "PIN14 global config $k (rc=$rcx: $(tr '\n' ' ' < "$W/PIN14g.out" | cut -c1-140))"; fi
+done
+# PIN14 via HOME: the caller's HOME names a .gitconfig with a per-URL key (no GIT_CONFIG_GLOBAL)
+mkdir -p "$W/hm"; git config --file "$W/hm/.gitconfig" 'http.https://h/.proxy' http://127.0.0.1:9
+scan PIN14h HOME="$W/hm" GIT_CONFIG_GLOBAL="$W/hm/.gitconfig"
+if [ "$RC" -eq 1 ] && grep -q 'sets the transport used to list the remote' "$W/PIN14h.out"; then ok "PIN14 a per-URL key in the home's .gitconfig refuses the push"
+else bad "PIN14 home .gitconfig per-URL key (rc=$RC: $(tr '\n' ' ' < "$W/PIN14h.out" | cut -c1-140))"; fi
+# PIN14c: a credential helper in the global file is not a transport key: the scan goes on
+rm -f "$W/g.cfg"; git config --file "$W/g.cfg" credential.helper store
+scan PIN14c GIT_CONFIG_GLOBAL="$W/g.cfg"
+if [ "$RC" -eq 0 ] || grep -q 'is deleted, nothing to scan' "$W/PIN14c.out"; then ok "PIN14c a global credential.helper does not refuse the push (rc=$RC)"
+else bad "PIN14c (rc=$RC: $(tr '\n' ' ' < "$W/PIN14c.out" | cut -c1-140))"; fi
+# PIN14d: a `git config` that fails (exit 3 from a stub git, first in the test copy's tool folder) refuses the push instead of counting as "no transport key"
+mkdir -p "$W/gitstub"; cp "$W/good/ggshield" "$W/gitstub/ggshield"
+printf '#!/bin/sh\nif [ "$1" = config ]; then exit 3; fi\nexec /usr/bin/git "$@"\n' > "$W/gitstub/git"; chmod 755 "$W/gitstub/git"
+tcopy PIN14d "$W/gitstub:/usr/bin"; scan PIN14d
+if [ "$RC" -eq 1 ] && grep -q 'cannot read the git config to check the transport' "$W/PIN14d.out"; then ok "PIN14d a failing git config refuses the push"
+else bad "PIN14d (rc=$RC: $(tr '\n' ' ' < "$W/PIN14d.out" | cut -c1-140))"; fi
+SCANF=$SCAN
 scan PIN14b
 if [ "$RC" -eq 0 ] || grep -q 'is deleted, nothing to scan' "$W/PIN14b.out"; then ok "PIN14b without such a setting the scan goes on (rc=$RC)"
 else bad "PIN14b (rc=$RC: $(tr '\n' ' ' < "$W/PIN14b.out" | cut -c1-140))"; fi

@@ -30,14 +30,14 @@ fresh() { # $T/root (a copy of the pin), $T/home, $T/state, a qd stub that logs 
     # a git that ignores this Mac's real /etc/gitconfig (the installed hook sets hook.ggscan.command there since 3 Dec)
     printf '#!/bin/sh\nGIT_CONFIG_SYSTEM="%s/sys1" exec /usr/bin/git "$@"\n' "$T" > "$T/bin/git1"; chmod 755 "$T/bin/git1"; : > "$T/sys1"
     : > "$T/posts"
-    LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN= TOOLD= LDEV= LGEP= LGSC= LHP= LSCF= LPNU=
+    LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN= TOOLD= LDEV= LGEP= LGSC= LHP= LSCF= LPNU= LXN=
 }
 zshenv() { # KEY VALUE [EXTRA LINE]: the scratch ~/.zshenv, with the same forced pairs as the real one (round 9: COUNT 5, KEY_1 the scan command, KEY_2..4 event, enabled, hook.pre-push.enabled) and the old-style _ggh line
     printf '_ggh="%s"\nexport GIT_CONFIG_COUNT=5 GIT_CONFIG_KEY_0=%s GIT_CONFIG_VALUE_0=%s GIT_CONFIG_KEY_1=hook.ggscan.command GIT_CONFIG_VALUE_1=%s/ggshield-prepush-scan GIT_CONFIG_KEY_2=hook.ggscan.event GIT_CONFIG_VALUE_2=pre-push GIT_CONFIG_KEY_3=hook.ggscan.enabled GIT_CONFIG_VALUE_3=true GIT_CONFIG_KEY_4=hook.pre-push.enabled GIT_CONFIG_VALUE_4=true\n' "$T/root" "$1" "$2" "$T/root" > "$T/home/.zshenv"
     [ -z "${3:-}" ] || printf '%s\n' "$3" >> "$T/home/.zshenv"
 }
 run() { # prints the exit code; output in $T/out
-    (cd / && GGDRIFT_TEST=1 GGDRIFT_ROOT="$T/root" GGDRIFT_STATE="$T/state" GGDRIFT_QD="$T/bin/qd" GGDRIFT_ZSHENV="$T/home/.zshenv" \
+    (cd / && { [ -z "$LXN" ] || export "GGDRIFT_L_$LXN=1"; } && GGDRIFT_TEST=1 GGDRIFT_ROOT="$T/root" GGDRIFT_STATE="$T/state" GGDRIFT_QD="$T/bin/qd" GGDRIFT_ZSHENV="$T/home/.zshenv" \
       GGDRIFT_PLIST="$T/home/hookspath.plist" GGDRIFT_HOME="$T/home" GGDRIFT_GITS="$T/bin/git1 $T/bin/git2" GGDRIFT_TIMEOUT="${TOUT:-/usr/bin/timeout}" GGDRIFT_SHELL="${LSHELL:-/bin/zsh}" \
       GGDRIFT_LAUNCHD_COUNT=$LCOUNT GGDRIFT_LAUNCHD_KEY=$L_KEY0 GGDRIFT_LAUNCHD_VALUE=$L_VAL0 \
       GGDRIFT_L_GIT_CONFIG_COUNT=$LCOUNT GGDRIFT_L_GIT_CONFIG_KEY_0=$L_KEY0 GGDRIFT_L_GIT_CONFIG_VALUE_0=$L_VAL0 \
@@ -207,12 +207,21 @@ alarm "launchd sets GIT_EXEC_PATH" 'LGEP=/tmp/x' 'launchd sets GIT_EXEC_PATH'
 alarm "launchd sets GIT_SSH_COMMAND" 'LGSC=/tmp/x' 'launchd sets GIT_SSH_COMMAND'
 alarm "launchd sets https_proxy" 'LHP=http://127.0.0.1:9' 'launchd sets https_proxy'
 alarm "launchd sets SSL_CERT_FILE" 'LSCF=/tmp/x' 'launchd sets SSL_CERT_FILE'
-alarm "launchd sets PYTHONNOUSERSITE" 'LPNU=1' 'launchd sets PYTHONNOUSERSITE'
+# round 6: PYTHONNOUSERSITE is protective (the scan sets it itself), so launchd setting it is not a finding; the rest of the transport list is
+fresh; LPNU=1; rc=$(run); chk "$rc" 0 "launchd sets PYTHONNOUSERSITE: clean (protective)"
+for nm in GIT_SSH_VARIANT GIT_ALLOW_PROTOCOL GIT_CURL_VERBOSE GIT_HTTP_USER_AGENT GIT_HTTP_PROACTIVE_AUTH SSH_ASKPASS CURL_CA_BUNDLE no_proxy NO_PROXY; do
+    alarm "launchd sets $nm" "LXN=$nm" "launchd sets $nm"
+done
 tools() { mkdir -p "$T/tools"; printf '\000\001binary' > "$T/tools/ggshield-real"; chmod 755 "$T/tools/ggshield-real"; ln -s ggshield-real "$T/tools/ggshield"; printf '#!/bin/sh\n' > "$T/tools/python3"; chmod 755 "$T/tools/python3"; TOOLD=$T/tools; }
 fresh; tools; rc=$(run); chk "$rc" 0 "tools: a root-owned ggshield (through a symlink) and python3: clean"
 alarm "tools: ggshield resolves (through a symlink) to a file the user owns" 'tools; UOWN=$(/usr/bin/readlink -f "$T/tools/ggshield")' "the scan's ggshield .*resolves to .*ggshield-real, which is not root-owned"
 alarm "tools: python3 is not root-owned" 'tools; UOWN=$(/usr/bin/readlink -f "$T/tools/python3")' "the scan's python3 .*which is not root-owned"
 alarm "tools: no python3" 'tools; rm -f "$T/tools/python3"' "the scan's python3 .*is missing or cannot be resolved"
+fresh; tools; rc=$(run); chk "$rc" 0 "tools: no git, ssh or awk in the tool folder: clean"
+for _t in git ssh awk; do
+    alarm "tools: $_t in the tool folder is not root-owned" "tools; printf '#!/bin/sh\\n' > \"\$T/tools/$_t\"; chmod 755 \"\$T/tools/$_t\"; UOWN=\$(/usr/bin/readlink -f \"\$T/tools/$_t\")" "the scan's $_t .*which is not root-owned"
+    fresh; tools; printf '#!/bin/sh\n' > "$T/tools/$_t"; chmod 755 "$T/tools/$_t"; rc=$(run); chk "$rc" 0 "tools: a root-owned $_t in the tool folder: clean"
+done
 alarm "tools: no ggshield" 'tools; rm -f "$T/tools/ggshield"' "the scan's ggshield .*is missing or cannot be resolved"
 alarm "tools: ggshield is a script that starts through env" 'tools; rm -f "$T/tools/ggshield-real"; printf "#!/usr/bin/env python3\n" > "$T/tools/ggshield-real"; chmod 755 "$T/tools/ggshield-real"' 'finds its interpreter on PATH'
 alarm "tools: ggshield is a script whose interpreter the user owns" 'tools; printf "#!%s/tools/python3\n" "$T" > "$T/tools/ggshield-real"; UOWN=$(/usr/bin/readlink -f "$T/tools/python3")' "the scan's python3 .*which is not root-owned"

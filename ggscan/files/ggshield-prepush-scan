@@ -133,7 +133,7 @@ PATH=${_ggshield_gg%/*}:${_ggshield_py%/*}:/usr/local/bin:/usr/bin:/bin:/usr/sbi
 
 # Round 4 (B2): the judge and the oversize helper (and so ggshield, which they start) run under an allowlisted environment, `env -i` plus the names
 # below, so the caller's PYTHONPATH, PYTHONHOME, HTTPS_PROXY, REQUESTS_CA_BUNDLE, SSL_CERT_FILE and the like reach neither the helpers nor ggshield. What is
-# passed: HOME (ggshield's login), a fixed PATH (the two tool folders, the folder of the git that is pushing, then the system folders), LANG, the
+# passed: HOME (ggshield's login), a fixed PATH (the two tool folders, then the system folders), LANG, the
 # git pins set by _ggshield_pin_git_env, GIT_DIR and the like (the repository the push reads), and the two GITGUARDIAN_ names the scan sets itself.
 # _ggshield_test_env is empty in the installed file: the suites' rendered test copy names the few extra variables their stubs read (render-test-scan.sh).
 _ggshield_cpath=${_ggshield_gg%/*}:${_ggshield_py%/*}:/usr/bin:/bin:/usr/sbin:/sbin
@@ -238,14 +238,20 @@ if [ -n "${2:-}" ]; then
         echo "ggshield: the URL of this push ($2) is rewritten by a url.<base>.insteadOf setting (or cannot be checked), so the remote listing could ask another repository than the push goes to; the push is refused" >&2
         exit 1
     fi
-    # Round 5, F1: the listing is the evidence of what the remote holds, so it is asked over the transport the machine's own (user and system) git config
-    # names. A repository's own config (local or worktree scope, or the command line) that sets the ssh program, the ssh variant, a proxy, the TLS
-    # settings (http.*, also per URL), a protocol's permission or git's proxy command could send the listing to a decoy that already holds the pushed commits, so any such
-    # setting refuses the push (as diff.external does). The environment's own transport variables were dropped at the top of this file. The few that
-    # have a plain value are also pinned below on the command line, which outranks every file.
-    _ggshield_tr=$(git config --show-scope --name-only --get-regexp '^(core\.sshcommand|core\.gitproxy|ssh\.|http\.|protocol\.|remote\..*\.(proxy|proxyauthmethod|uploadpack))' </dev/null 2>/dev/null | awk -F'\t' '$1 != "global" && $1 != "system" { print $2 }')
+    # Round 5, F1 (widened in round 6): the listing is the evidence of what the remote holds, so it must go over the transport the machine's own
+    # defaults give. Any config key that routes or trusts the connection (the ssh program, the ssh variant, a proxy, the TLS settings http.*, also per URL,
+    # a protocol's permission, git's proxy command), at ANY scope (system, global, local, worktree or the command line), refuses the push, as diff.external
+    # does. Round 6: the check no longer skips global and system scope, because the -c pins below do not outrank a per-URL key (http.<url>.proxy and
+    # the like beat a plain http.* key at every scope, and the caller's HOME, XDG_CONFIG_HOME or GIT_CONFIG_GLOBAL choose which global file is read). The environment's own
+    # transport variables were dropped at the top of this file. The few keys that have a plain value are also pinned below on the command line.
+    # A git config that fails for any reason other than "no such key" (exit 1) refuses the push too.
+    _ggshield_tr=$(git config --name-only --get-regexp '^(core\.sshcommand|core\.gitproxy|ssh\.|http\.|protocol\.|remote\..*\.(proxy|proxyauthmethod|uploadpack))' </dev/null 2>/dev/null); _ggshield_trrc=$?
+    if [ "$_ggshield_trrc" -ne 0 ] && [ "$_ggshield_trrc" -ne 1 ]; then
+        echo 'ggshield: cannot read the git config to check the transport used to list the remote, so the push is refused' >&2
+        exit 1
+    fi
     if [ -n "$_ggshield_tr" ]; then
-        echo "ggshield: the git config of this repository (or the command line) sets the transport used to list the remote ($(printf '%s\n' "$_ggshield_tr" | sort -u | head -n 3 | tr '\n' ' ')): the remote listing could ask another place than the push goes to, so the push is refused; unset it" >&2
+        echo "ggshield: the git config in effect (any scope, or the command line) sets the transport used to list the remote ($(printf '%s\n' "$_ggshield_tr" | sort -u | head -n 3 | tr '\n' ' ')): the remote listing could ask another place than the push goes to, so the push is refused; unset it" >&2
         exit 1
     fi
     # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).

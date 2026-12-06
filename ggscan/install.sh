@@ -61,11 +61,11 @@ l ggshield-hookchain fsmonitor-watchman
 f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-hookchain
 f 515dec5970d893bb04695e1710b5e5cc454478e5be6163e079b078fba2a0856a x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
-f 564e97ce6ffd1ebe6aeeaf4413fb5205ad8b8c953e1931e6d32de791facbabda x ggshield-hooks-drift.sh
+f f4e23eaa9ae071236684818d4883237091f59b634f502d7aa8e17349b553650d x ggshield-hooks-drift.sh
 f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 467b5f095f99ae7bcc91948070a864afae410d562f7d7ebee5890d9c73ca1484 - ggshield-precheck.py
-f fdca2807744796ef4e1ac653cca8e1b02e2378b275d390538f39dca7a0cd65a2 x ggshield-prepush-scan
+f 870c5c4763756ccf739d857b6cda29e9e3eca92512ec6167a01cbfd699757163 x ggshield-prepush-scan
 l ggshield-hookchain p4-changelist
 l ggshield-hookchain p4-post-changelist
 l ggshield-hookchain p4-pre-submit
@@ -279,6 +279,10 @@ if [ "$ROOTMODE" -eq 1 ]; then
         esac
     fi
     tool_real python3 /usr/local/bin/python3 >/dev/null || exit 1
+    # round 6: the scan's fixed PATH puts /usr/local/bin before /usr/bin, so a git, ssh or awk there is what the scan runs: when present, it must be root-owned too
+    for _t in git ssh awk; do
+        if [ -e "/usr/local/bin/$_t" ] || [ -L "/usr/local/bin/$_t" ]; then tool_real "$_t" "/usr/local/bin/$_t" >/dev/null || exit 1; fi
+    done
 fi
 # checked: no one else can write it (root-owned, or in test mode the user's own), so now the user may read it (apply-user.sh runs as the user)
 chmod -R go-w "$WORK" && chmod -R go+rX "$WORK" && chmod 755 "$WORK" || exit 1

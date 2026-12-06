@@ -249,7 +249,9 @@ lget() { # NAME: launchd's value
 }
 for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME DEVELOPER_DIR SDKROOT TOOLCHAINS \
     GIT_EXEC_PATH GIT_SSH GIT_SSH_COMMAND GIT_PROXY_COMMAND GIT_SSL_NO_VERIFY GIT_SSL_CAINFO GIT_SSL_CAPATH GIT_SSL_CERT GIT_SSL_KEY GIT_ASKPASS \
-    http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY SSL_CERT_FILE SSL_CERT_DIR PYTHONNOUSERSITE; do
+    GIT_SSH_VARIANT GIT_ALLOW_PROTOCOL GIT_CURL_VERBOSE GIT_CURL_FTP_NO_EPSV GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME GIT_HTTP_USER_AGENT \
+    GIT_HTTP_MAX_REQUESTS GIT_HTTP_PROACTIVE_AUTH GIT_SSL_VERSION SSH_ASKPASS CURL_CA_BUNDLE \
+    http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE SSL_CERT_DIR; do
     [ -z "$(lget $nm)" ] || d "launchd sets $nm (value not shown): it overrides or hides git config"
 done
 lh=$(lget HOME); [ -z "$lh" ] || [ "$lh" = "$GH" ] || d "launchd sets HOME to something other than $GH (value not shown): git reads another home's config"
@@ -552,6 +554,11 @@ if [ -n "$TOOLDIR" ]; then
         esac
     fi
     realtool python3 "$TOOLDIR/python3" >/dev/null
+    # round 6: the scan's fixed PATH puts /usr/local/bin before /usr/bin, so a git, ssh or awk there is what the scan (and what it starts) runs: when present
+    # (it need not be), its realpath must be a regular root-owned file too
+    for _t in git ssh awk; do
+        if [ -e "$TOOLDIR/$_t" ] || [ -L "$TOOLDIR/$_t" ]; then realtool "$_t" "$TOOLDIR/$_t" >/dev/null; fi
+    done
 fi
 
 # ---- verdict, marker, alert
