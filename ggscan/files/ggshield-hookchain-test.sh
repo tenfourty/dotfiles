@@ -42,10 +42,22 @@ print(json.dumps({"type": "commit-range", "total_incidents": tot, "scans": scans
 sys.exit(1 if tot else 0)
 PYEOF
 chmod +x "$ROOT/bin/ggshield"
+# round 3 (6 Dec 2026, security's ruling): the scan takes ggshield and python3 from fixed folders and has NO override. This suite runs a TEST COPY of
+# the folder under test, whose scan has its one tool-folder line rewritten to name the stub's folder first; everything below (HK) is that copy.
+# Row TC1 shows the copy differs from the folder under test in that line only. The folder under test itself is never run with a stub.
+HK_SRC=$HK; HK=$ROOT/hk
+PRODLINE='_ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin:/usr/bin)'
+TESTLINE="_ggshield_gg=\$(_ggshield_find ggshield $ROOT/bin:/usr/local/bin:/usr/bin); _ggshield_py=\$(_ggshield_find python3 $ROOT/bin:/usr/local/bin:/usr/bin)"
+cp -RP "$HK_SRC" "$HK" || exit 2
+nprod=0
+while IFS= read -r l || [ -n "$l" ]; do
+    if [ "$l" = "$PRODLINE" ]; then printf '%s\n' "$TESTLINE"; nprod=$((nprod+1)); else printf '%s\n' "$l"; fi
+done < "$HK_SRC/ggshield-prepush-scan" > "$ROOT/scan.rendered" || exit 2
+[ "$nprod" -eq 1 ] || { echo "the scan has $nprod tool-folder lines, expected exactly 1" >&2; exit 2; }
+cat "$ROOT/scan.rendered" > "$HK/ggshield-prepush-scan"
 # round 7: the scan is the git config hook hook.ggscan (as in ~/.gitconfig); the forced folder's pre-push only chains
 HOOKCFG=$(printf '[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n' "$HK")
 printf '%s\n' "$HOOKCFG" > "$ROOT/gitconfig-global"
-export GGSHIELD_TOOL_DIRS="$ROOT/bin:/usr/local/bin:/usr/bin"   # round 2: the scan takes ggshield and python3 from fixed folders, not PATH
 export PATH="$ROOT/bin:$PATH" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL="$ROOT/gitconfig-global" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 forced() { export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$HK"; }
@@ -61,6 +73,10 @@ missing=
 for h in $NAMES; do [ -f "$HK/$h" ] && [ -x "$HK/$h" ] || missing="$missing $h"; done
 if [ -z "$missing" ]; then ok "1 every hook name has an executable wrapper"; else bad "1 hook names with no wrapper" "$missing"; fi
 if [ -f "$HK/ggshield-hookchain.sh" ]; then ok "1 library present"; else bad "1 library missing"; fi
+# TC1 (round 3): the test copy is the folder under test with that ONE line of the scan rewritten and nothing else changed (names, modes, symlinks, bytes)
+tcdiff=$(diff -r "$HK_SRC" "$HK" 2>&1 | grep -c '^[<>]'); tcls=$(cd "$HK_SRC" && find . | LC_ALL=C sort | tr '\n' ' ')
+if [ "$tcdiff" -eq 2 ] && [ "$tcls" = "$(cd "$HK" && find . | LC_ALL=C sort | tr '\n' ' ')" ] && diff -r "$HK_SRC" "$HK" 2>&1 | grep -q '^diff -r .*ggshield-prepush-scan'; then ok "TC1 the test copy differs from the folder under test in the scan's one tool-folder line only"; else bad "TC1 the test copy differs from the folder under test by more than the scan's one line" "$(diff -r "$HK_SRC" "$HK" 2>&1 | head -6 | tr '\n' '|')"; fi
+if ! grep -v '^[[:space:]]*#' "$HK_SRC/ggshield-prepush-scan" | grep -q 'GGSHIELD_TOOL_DIRS'; then ok "TC2 the folder under test has no tool-folder override variable"; else bad "TC2 the folder under test reads GGSHIELD_TOOL_DIRS"; fi
 
 mkrepo() { # NAME -> sets W (worktree) and bare remote W.git
     W=$ROOT/$1; mkdir -p "$W"; git init -q --bare "$W.git"; git init -q -b main "$W"; cd "$W" || exit 2
@@ -286,11 +302,11 @@ if [ "$rc" -ne 0 ]; then ok "14 scrubbed KEY_0: git refuses the push (rc $rc)"; 
 eq "14 scrubbed KEY_0: secret not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"
 if [ -n "${ZSHENV_GUARD:-}" ] && [ -f "$ZSHENV_GUARD" ]; then
     cp "$ZSHENV_GUARD" "$RZ/.zshenv"
-    : > "$SCANLOG"; env -i GGSHIELD_TOOL_DIRS="$GGSHIELD_TOOL_DIRS" PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
+    : > "$SCANLOG"; env -i PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK" zsh -c 'cd "$1" && git push -q origin main </dev/null 2>&1' _ "$W"; rc=$?
     eq "14 scrubbed KEY_0 + zshenv guard: secret push refused rc" 1 $rc; eq "14 scrubbed KEY_0 + zshenv guard: not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"; eq "14 scrubbed KEY_0 + zshenv guard: scanned exactly once" 1 "$(nscans)"
     ( unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; git reset -q --hard HEAD~1; cm clean c.txt )
-    : > "$SCANLOG"; env -i GGSHIELD_TOOL_DIRS="$GGSHIELD_TOOL_DIRS" PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
+    : > "$SCANLOG"; env -i PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK" zsh -c 'cd "$1" && git push -q origin main </dev/null 2>&1' _ "$W"; rc=$?
     eq "14 scrubbed KEY_0 + zshenv guard: clean push rc" 0 $rc; eq "14 scrubbed KEY_0 + zshenv guard: clean push landed" yes "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"; eq "14 scrubbed KEY_0 + zshenv guard: clean push scanned exactly once" 1 "$(nscans)"
 else

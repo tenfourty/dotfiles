@@ -49,6 +49,8 @@ KEYS=$(for p in "${PINS[@]}"; do echo "${p%% *}"; done | tr '\n' ' ')
 
 # ---- the stub ggshield
 STUB=$W/stub; mkdir -p "$STUB" "$W/logs"
+. "$SRC/render-test-scan.sh"   # round 3: the installed scan has no tool-folder override; this suite runs a TEST COPY of the hook folder whose scan names the stub
+render_hooks_copy "$TREE/files" "$W/hk-test" "$STUB:/usr/local/bin:/usr/bin" || exit 2
 cat > "$STUB/ggshield" <<'PYEOF'
 #!/usr/bin/env python3
 import sys, os, re, json, subprocess
@@ -95,8 +97,8 @@ fx_hide() { newrepo "$1"; echo base > "$D/b.txt"; commit B; REM=$(g -C "$D" rev-
 fx_root() { newrepo "$1"; echo FAKESECRET > "$D/s.txt"; commit R; LOC=$(g -C "$D" rev-parse HEAD); REM=0000000000000000000000000000000000000000; SSHA=$LOC; }
 scan() { # ROW CWD [NAME=val ...]: the real scan run in CWD with the pushed ref line on stdin, the stub ggshield first on PATH; sets RC
     local row=$1 cwd=$2; shift 2
-    ( cd "$cwd" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i GGSHIELD_TOOL_DIRS="$STUB:/usr/local/bin:/usr/bin" PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        GIT_TERMINAL_PROMPT=0 R15LOG="$W/logs/$row" R15KEYS="$KEYS" "$@" sh "$TREE/files/ggshield-prepush-scan" origin "$URL" ) > "$W/logs/$row.out" 2>&1 </dev/null
+    ( cd "$cwd" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_TERMINAL_PROMPT=0 R15LOG="$W/logs/$row" R15KEYS="$KEYS" "$@" sh "$W/hk-test/ggshield-prepush-scan" origin "$URL" ) > "$W/logs/$row.out" 2>&1 </dev/null
     RC=$?; }
 ran() { [ -f "$W/logs/$1/env" ]; }                                  # the stub ggshield was reached
 absent() { ran "$1" && ! grep -q "^ENV $2=" "$W/logs/$1/env"; }     # ROW NAME: not in the stub's environment

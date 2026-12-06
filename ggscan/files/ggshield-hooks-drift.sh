@@ -18,7 +18,7 @@
 #      (env -i, global and system config off) must answer ROOT, the scan path, pre-push, true and true;
 #      launchd must set none of GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG_NOSYSTEM, XDG_CONFIG_HOME, and no HOME
 #      other than the user's; and a zsh started with nothing but HOME and PATH, after reading /etc/zshenv and ~/.zshenv, must (a) answer ROOT,
-#      (b) have exactly GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0..4 and GIT_CONFIG_VALUE_0..4 as GIT_* variables, no GGSHIELD_* variable (the scan's test override), no XDG_* variable and the same HOME, and
+#      (b) have exactly GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0..4 and GIT_CONFIG_VALUE_0..4 as GIT_* variables, no GGSHIELD_* variable (the scan has no such override since round 3; one is a sign of someone steering it), no XDG_* variable and the same HOME, and
 #      (c) show exactly five command-scope git keys, core.hooksPath, hook.ggscan.command, .event, .enabled and hook.pre-push.enabled (so a third forced key, GIT_CONFIG_PARAMETERS or GIT_CONFIG_GLOBAL turning
 #      ggscan off is a finding; `git hook list` cannot be trusted for that: it still lists a hook disabled through -c or GIT_CONFIG_*).
 #      The plist must name ROOT, set COUNT 5 and name KEY_1..KEY_4 with their values (command with ROOT/ggshield-prepush-scan, event pre-push, true, true). The forced values are handed to git through a 0600 file that sh sources, not on an argv (ps shows argv).
@@ -78,9 +78,10 @@
 #     not look at those two files: /usr/local/bin is root-owned but not part of the manifest, so a root-run installer, brew or
 #     any admin step that replaces /usr/local/bin/ggshield or python3 is not seen. The scan's `git` calls (ls-remote, cat-file, the
 #     judge's git) still find git through PATH, as the pushing git does; only the three git paths above are probed.
-#     The scan's test override GGSHIELD_TOOL_DIRS (folders searched instead of the two fixed lists) is honoured from the pushing
-#     process's environment: a process that can set it for one push can also set its own GIT_CONFIG_*, the limit above and below. The zsh
-#     probes report it if a start-up file exports it; launchd's environment and a one-off `GGSHIELD_TOOL_DIRS=x git push` are not seen.
+#     Round 3 (6 Dec 2026): the scan has NO override of those folders (round 2's test-only GGSHIELD_TOOL_DIRS is gone from it; the suites run a
+#     test copy). A GGSHIELD_* variable in the environment of a push therefore changes nothing, but one exported by a start-up file would
+#     mean someone is trying to steer the scan, so the zsh probes still report any; launchd's environment and a one-off `GGSHIELD_X=y git push`
+#     are not seen.
 #   - the check runs from / with a clean environment: a repo's own .git/config and a worktree config are never
 #     read (the global and system includeIf FILES are read, whatever their condition), so a repo-local `hook.ggscan.enabled=false` or `core.hooksPath` is not seen (the forced environment outranks a repo's
 #     hooksPath; nothing outranks `git -c`, `--no-verify`, or a process's own GIT_CONFIG_*).

@@ -101,6 +101,7 @@ s = open(sys.argv[1]).read()
 a = s.index("#!/usr/bin/env python3"); b = s.index("PYEOF", a)
 open(sys.argv[2], "w").write(s[a:b]); os.chmod(sys.argv[2], 0o755)
 PYEOF
+. "$SRC/render-test-scan.sh"; render_hooks_copy "$TREE/files" "$W/hk-test" "$STUB5:/usr/local/bin:/usr/bin" || exit 2   # round 3: the scan has no tool-folder override; these rows run a TEST COPY that names the stub
 rep5=$W/rep5c; mkdir -p "$rep5"; git init -q --bare "$rep5.git"; git init -q -b main "$rep5"
 ( cd "$rep5" && git config commit.gpgsign false && git config user.email t@t && git config user.name t && git remote add origin "$rep5.git" && echo base > b && git add b && git commit -q -m base --no-verify && git push -q origin main --no-verify </dev/null )
 SL5=$W/scans5c.log; n5=0
@@ -108,8 +109,8 @@ push5c() { # LABEL [git -c args] : a clean commit, push with the config hook una
     local lab=$1; shift; n5=$((n5+1))
     ( cd "$rep5" && echo "c$n5" > "c$n5.txt" && git add . && git commit -q -m "c$n5" --no-verify ) </dev/null
     : > "$SL5"
-    ( cd "$rep5" && env -i GGSHIELD_TOOL_DIRS="$STUB5:/usr/local/bin:/usr/bin" PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$TREE/files" git "$@" push -q origin main </dev/null >/dev/null 2>&1 )
+    ( cd "$rep5" && env -i PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$W/hk-test" git "$@" push -q origin main </dev/null >/dev/null 2>&1 )
     got=$(grep -c '^scan$' "$SL5")
     [ "$got" = 1 ] && ok "5c ($V) $lab: 1 scan" || bad "5c ($V) $lab: expected 1 scan, got $got (finding 5 reproduced)"
 }
@@ -181,6 +182,7 @@ PYEOF
 SYS=$W/sysconf; HOOKP=$P
 mkhome h5d; P5=$W/p5d/ggshield-git-hooks; mkdir -p "$W/p5d"; P=$P5; copytree t5b; EG3=$W/etc-gitconfig3; : > "$EG3"
 start 5b-install --etc-gitconfig "$EG3"; [ "$RC" -eq 0 ] || { bad "5b install for the scan rows (rc=$RC)"; }
+. "$SRC/render-test-scan.sh"; render_scan_file "$P5/ggshield-prepush-scan" "$STUB:/usr/local/bin:/usr/bin" || bad "5b the scratch install's scan could not be rendered with the stub folder"   # round 3: the scan has no tool-folder override; the SCRATCH install (never the real one) gets the stub folder in its one tool-folder line
 SCANLOG=$W/scans5.log; export SCANLOG
 rep=$W/rep; mkdir -p "$rep"; git init -q --bare "$rep.git"; git init -q -b main "$rep"
 ( cd "$rep" && git config commit.gpgsign false && git config user.email t@t && git config user.name t && git remote add origin "$rep.git" && echo base > b && git add b && git commit -q -m base --no-verify && git push -q origin main --no-verify </dev/null )
@@ -196,13 +198,13 @@ scans() { # LABEL EXPECT ENV...  : a clean unpushed commit, then push under the 
 GGP=$STUB:/usr/bin:/bin
 # the global ~/.gitconfig of the fake home has the hook (apply-user.sh not run here: put it in by hand), the system stand-in has the same
 printf '[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n' "$P5" > "$W/gc-global"
-scans "hook in BOTH files (global and system), normal" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_SYSTEM="$EG3"
-scans "system file only, GIT_CONFIG_GLOBAL=/dev/null" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$EG3"
-scans "system file only, HOME=/nonexistent" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$EG3"
-scans "system file only, env -i with PATH only (no HOME)" 1 -i PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_SYSTEM="$EG3"
-scans "global file only (system hook gone), GIT_CONFIG_NOSYSTEM=1 (the global one still scans)" 1 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_NOSYSTEM=1
-scans "LIMIT: both gone (GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL=/dev/null), no forced env" 0 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-scans "LIMIT: GIT_CONFIG_SYSTEM=/dev/null and no global, no forced env" 0 PATH=$GGP GGSHIELD_TOOL_DIRS=$STUB:/usr/local/bin:/usr/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+scans "hook in BOTH files (global and system), normal" 1 PATH=$GGP GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_SYSTEM="$EG3"
+scans "system file only, GIT_CONFIG_GLOBAL=/dev/null" 1 PATH=$GGP GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="$EG3"
+scans "system file only, HOME=/nonexistent" 1 PATH=$GGP HOME=/nonexistent GIT_CONFIG_SYSTEM="$EG3"
+scans "system file only, env -i with PATH only (no HOME)" 1 -i PATH=$GGP GIT_CONFIG_SYSTEM="$EG3"
+scans "global file only (system hook gone), GIT_CONFIG_NOSYSTEM=1 (the global one still scans)" 1 PATH=$GGP GIT_CONFIG_GLOBAL="$W/gc-global" GIT_CONFIG_NOSYSTEM=1
+scans "LIMIT: both gone (GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL=/dev/null), no forced env" 0 PATH=$GGP GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+scans "LIMIT: GIT_CONFIG_SYSTEM=/dev/null and no global, no forced env" 0 PATH=$GGP GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 fi
 fi
 
