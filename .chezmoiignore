@@ -95,4 +95,6 @@ Library
 .local/bin/claude-accounts
 .config/claude-accounts
 .local/state/claude-accounts
+# /rotate-claude drives every office machine through hc, which only the Mac reaches.
+.claude/skills/rotate-claude
 {{- end }}
