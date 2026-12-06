@@ -79,6 +79,17 @@
 # process by _ggshield_pin_git_env below (round 15). The repo's own pre-push is a separate process (the forced folder's pre-push
 # chains to it) and keeps the environment the push started with.
 
+# Round 5 (6 Dec 2026, security's read of round 4), F3: every program the scan starts is found in this fixed list, never in the caller's PATH, and GIT_EXEC_PATH
+# (the folder git takes its sub-commands from) is unset, so the `git` the scan runs, and the commands that git starts, are the system's. The list is set
+# before anything else runs, `cat` below included. Nothing the pusher exports changes it; the tool folders found below are put in front of it.
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH
+unset GIT_EXEC_PATH
+# Round 5, F1: the remote listing below is asked over the transport the machine's own config names, not the one the caller's environment names. These
+# variables choose the ssh program, a proxy, the TLS trust or the protocols git may use, so they are dropped from this process (and so from everything it
+# starts); ggshield itself starts under the allowlist further down. The names with `_proxy` in them are curl's (any case).
+for _v in $(env | grep -oE '^(GIT_(SSH|SSH_COMMAND|SSH_VARIANT|PROXY_COMMAND|SSL_[A-Z_]+|ASKPASS|CURL_[A-Z_]+|HTTP_[A-Z_]+|PROXY_SSL_[A-Z_]+|ALLOW_PROTOCOL|PROTOCOL_FROM_USER|NAMESPACE|REDIRECT_STDIN|REDIRECT_STDOUT|REDIRECT_STDERR|FLUSH)|SSH_ASKPASS|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|[A-Za-z]*_[Pp][Rr][Oo][Xx][Yy]|[Pp][Rr][Oo][Xx][Yy])='); do unset "${_v%=}"; done
+unset _v
+
 if ! _ggshield_refs=$(cat); then
     echo 'ggshield: cannot read the pushed ref lines, so the push is refused' >&2
     exit 1
@@ -118,15 +129,14 @@ if [ -z "$_ggshield_py" ]; then
     echo 'ggshield: python3 not found in /usr/local/bin, so the push is refused' >&2
     exit 1
 fi
-PATH=${_ggshield_gg%/*}:${_ggshield_py%/*}:$PATH; export PATH
+PATH=${_ggshield_gg%/*}:${_ggshield_py%/*}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 
 # Round 4 (B2): the judge and the oversize helper (and so ggshield, which they start) run under an allowlisted environment, `env -i` plus the names
 # below, so the caller's PYTHONPATH, PYTHONHOME, HTTPS_PROXY, REQUESTS_CA_BUNDLE, SSL_CERT_FILE and the like reach neither the helpers nor ggshield. What is
 # passed: HOME (ggshield's login), a fixed PATH (the two tool folders, the folder of the git that is pushing, then the system folders), LANG, the
 # git pins set by _ggshield_pin_git_env, GIT_DIR and the like (the repository the push reads), and the two GITGUARDIAN_ names the scan sets itself.
 # _ggshield_test_env is empty in the installed file: the suites' rendered test copy names the few extra variables their stubs read (render-test-scan.sh).
-_ggshield_git=$(command -v git); case $_ggshield_git in /*) _ggshield_gitdir=${_ggshield_git%/*} ;; *) _ggshield_gitdir=/usr/bin ;; esac
-_ggshield_cpath=${_ggshield_gg%/*}:${_ggshield_py%/*}:$_ggshield_gitdir:/usr/bin:/bin:/usr/sbin:/sbin
+_ggshield_cpath=${_ggshield_gg%/*}:${_ggshield_py%/*}:/usr/bin:/bin:/usr/sbin:/sbin
 _ggshield_keep='GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_ATTR_NOSYSTEM GIT_ATTR_SOURCE
  GIT_NO_REPLACE_OBJECTS GIT_LITERAL_PATHSPECS GIT_GRAFT_FILE GIT_CONFIG_COUNT GITGUARDIAN_DONT_LOAD_ENV GITGUARDIAN_INSTANCE'
 _ggshield_i=0
@@ -136,7 +146,7 @@ _ggshield_clean() { # CMD ARG...: runs CMD in the allowlisted environment
         eval "_s=\${$_n+x}"
         if [ -n "$_s" ]; then eval "_v=\$$_n"; set -- "$_n=$_v" "$@"; fi
     done
-    /usr/bin/env -i HOME="${HOME:-/nonexistent}" PATH="$_ggshield_cpath" LANG=en_US.UTF-8 "$@"
+    /usr/bin/env -i HOME="${HOME:-/nonexistent}" PATH="$_ggshield_cpath" LANG=en_US.UTF-8 PYTHONNOUSERSITE=1 "$@"
 }
 
 case $0 in */*) _ggshield_self=${0%/*} ;; *) _ggshield_self=. ;; esac
@@ -228,8 +238,18 @@ if [ -n "${2:-}" ]; then
         echo "ggshield: the URL of this push ($2) is rewritten by a url.<base>.insteadOf setting (or cannot be checked), so the remote listing could ask another repository than the push goes to; the push is refused" >&2
         exit 1
     fi
+    # Round 5, F1: the listing is the evidence of what the remote holds, so it is asked over the transport the machine's own (user and system) git config
+    # names. A repository's own config (local or worktree scope, or the command line) that sets the ssh program, the ssh variant, a proxy, the TLS
+    # settings (http.*, also per URL), a protocol's permission or git's proxy command could send the listing to a decoy that already holds the pushed commits, so any such
+    # setting refuses the push (as diff.external does). The environment's own transport variables were dropped at the top of this file. The few that
+    # have a plain value are also pinned below on the command line, which outranks every file.
+    _ggshield_tr=$(git config --show-scope --name-only --get-regexp '^(core\.sshcommand|core\.gitproxy|ssh\.|http\.|protocol\.|remote\..*\.(proxy|proxyauthmethod|uploadpack))' </dev/null 2>/dev/null | awk -F'\t' '$1 != "global" && $1 != "system" { print $2 }')
+    if [ -n "$_ggshield_tr" ]; then
+        echo "ggshield: the git config of this repository (or the command line) sets the transport used to list the remote ($(printf '%s\n' "$_ggshield_tr" | sort -u | head -n 3 | tr '\n' ' ')): the remote listing could ask another place than the push goes to, so the push is refused; unset it" >&2
+        exit 1
+    fi
     # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).
-if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 "$_ggshield_py" -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git ls-remote --refs -- "$2" </dev/null); then
+if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 "$_ggshield_py" -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git -c core.sshCommand=ssh -c ssh.variant=ssh -c http.proxy= -c http.sslVerify=true -c protocol.ext.allow=never ls-remote --refs -- "$2" </dev/null); then
         echo "ggshield: cannot list the refs of the remote ($2), so the push is refused" >&2
         exit 1
     fi

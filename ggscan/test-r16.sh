@@ -89,7 +89,7 @@ fx_hide() { newrepo "$1"; echo base > "$D/b.txt"; commit B; REM=$(g -C "$D" rev-
 scan() { # ROW CWD [NAME=val ...]: the real scan run in CWD with the pushed ref line on stdin, the stub ggshield first on PATH; sets RC
     local row=$1 cwd=$2; shift 2
     ( cd "$cwd" && printf 'refs/heads/main %s refs/heads/main %s\n' "$LOC" "$REM" | env -i PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        GIT_TERMINAL_PROMPT=0 R15LOG="$W/logs/$row" R15KEYS="$KEYS" "$@" sh "$W/hk-test/ggshield-prepush-scan" origin "$URL" ) > "$W/logs/$row.out" 2>&1 </dev/null
+        GIT_TERMINAL_PROMPT=0 R15LOG="$W/logs/$row" R15KEYS="$KEYS" "$@" sh "${HK:-$W/hk-test}/ggshield-prepush-scan" origin "$URL" ) > "$W/logs/$row.out" 2>&1 </dev/null
     RC=$?; }
 ran() { [ -f "$W/logs/$1/env" ]; }
 val() { ran "$1" && grep -qxF "ENV $2=$3" "$W/logs/$1/env"; }
@@ -199,7 +199,10 @@ row SCAN-F2-CLEAN1 green-both "a SHA-1 repository, clean: passes" cleanpass SCAN
 row SCAN-F2-VALUE1 green-both "GIT_ATTR_SOURCE is the SHA-1 empty tree" val SCAN-F2-CLEAN1 GIT_ATTR_SOURCE "$SHA1_EMPTY"
 scan SCAN-F2-CALLER "$D" GIT_ATTR_SOURCE=deadbeef
 row SCAN-F2-CALLER green-both "a caller's GIT_ATTR_SOURCE is replaced by the empty tree" val SCAN-F2-CALLER GIT_ATTR_SOURCE "$SHA1_EMPTY"
-scan SCAN-F2-FAILCLOSED "$D" PATH="$STUB:$W/failbin:$GITPATH"
+# round 5 (6 Dec 2026): the scan no longer takes git from the caller's PATH, so the failing git is put in through a COPY of the hook folder whose fixed PATH lines
+# (the two `PATH=...:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH`) name the fake first; a snapshot older than round 5 has no such line and still uses the caller's PATH
+cp -RP "$W/hk-test" "$W/hk-failbin" && sed "/^PATH=/s|/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH\$|$W/failbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH|" "$W/hk-test/ggshield-prepush-scan" > "$W/hk-failbin/ggshield-prepush-scan" && chmod 755 "$W/hk-failbin/ggshield-prepush-scan"
+HK=$W/hk-failbin scan SCAN-F2-FAILCLOSED "$D" PATH="$STUB:$W/failbin:$GITPATH"
 row SCAN-F2-FAILCLOSED red-on-r15 "git hash-object failing (a fake git first on PATH): the push is refused with a message, ggshield is not reached" treerefused SCAN-F2-FAILCLOSED
 SEC=FAKESECRET
 for gb in $GITS; do t=$(tag "$gb"); FMT=sha256

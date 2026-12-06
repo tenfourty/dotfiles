@@ -247,7 +247,9 @@ fi
 lget() { # NAME: launchd's value
     if [ "$TEST" -eq 1 ]; then eval "printf '%s' \"\${GGDRIFT_L_$1-}\""; else to 10 /bin/launchctl getenv "$1" </dev/null 2>/dev/null; fi
 }
-for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME DEVELOPER_DIR SDKROOT TOOLCHAINS; do
+for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME DEVELOPER_DIR SDKROOT TOOLCHAINS \
+    GIT_EXEC_PATH GIT_SSH GIT_SSH_COMMAND GIT_PROXY_COMMAND GIT_SSL_NO_VERIFY GIT_SSL_CAINFO GIT_SSL_CAPATH GIT_SSL_CERT GIT_SSL_KEY GIT_ASKPASS \
+    http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY SSL_CERT_FILE SSL_CERT_DIR PYTHONNOUSERSITE; do
     [ -z "$(lget $nm)" ] || d "launchd sets $nm (value not shown): it overrides or hides git config"
 done
 lh=$(lget HOME); [ -z "$lh" ] || [ "$lh" = "$GH" ] || d "launchd sets HOME to something other than $GH (value not shown): git reads another home's config"

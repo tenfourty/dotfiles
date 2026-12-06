@@ -30,7 +30,7 @@ fresh() { # $T/root (a copy of the pin), $T/home, $T/state, a qd stub that logs 
     # a git that ignores this Mac's real /etc/gitconfig (the installed hook sets hook.ggscan.command there since 3 Dec)
     printf '#!/bin/sh\nGIT_CONFIG_SYSTEM="%s/sys1" exec /usr/bin/git "$@"\n' "$T" > "$T/bin/git1"; chmod 755 "$T/bin/git1"; : > "$T/sys1"
     : > "$T/posts"
-    LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN= TOOLD= LDEV=
+    LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN= TOOLD= LDEV= LGEP= LGSC= LHP= LSCF= LPNU=
 }
 zshenv() { # KEY VALUE [EXTRA LINE]: the scratch ~/.zshenv, with the same forced pairs as the real one (round 9: COUNT 5, KEY_1 the scan command, KEY_2..4 event, enabled, hook.pre-push.enabled) and the old-style _ggh line
     printf '_ggh="%s"\nexport GIT_CONFIG_COUNT=5 GIT_CONFIG_KEY_0=%s GIT_CONFIG_VALUE_0=%s GIT_CONFIG_KEY_1=hook.ggscan.command GIT_CONFIG_VALUE_1=%s/ggshield-prepush-scan GIT_CONFIG_KEY_2=hook.ggscan.event GIT_CONFIG_VALUE_2=pre-push GIT_CONFIG_KEY_3=hook.ggscan.enabled GIT_CONFIG_VALUE_3=true GIT_CONFIG_KEY_4=hook.pre-push.enabled GIT_CONFIG_VALUE_4=true\n' "$T/root" "$1" "$2" "$T/root" > "$T/home/.zshenv"
@@ -44,7 +44,7 @@ run() { # prints the exit code; output in $T/out
       GGDRIFT_L_GIT_CONFIG_KEY_1=$L_KEY1 GGDRIFT_L_GIT_CONFIG_VALUE_1=$L_VAL1 \
       GGDRIFT_L_GIT_CONFIG_KEY_2=$L_KEY2 GGDRIFT_L_GIT_CONFIG_VALUE_2=$L_VAL2 GGDRIFT_L_GIT_CONFIG_KEY_3=$L_KEY3 GGDRIFT_L_GIT_CONFIG_VALUE_3=$L_VAL3 \
       GGDRIFT_L_GIT_CONFIG_KEY_4=$L_KEY4 GGDRIFT_L_GIT_CONFIG_VALUE_4=$L_VAL4 \
-      GGDRIFT_L_GIT_CONFIG_PARAMETERS="$LPARAMS" GGDRIFT_L_GIT_CONFIG_GLOBAL="$LGLOBAL" GGDRIFT_L_XDG_CONFIG_HOME="$LXDG" GGDRIFT_L_HOME="$LHOME" GGDRIFT_TOOLDIR="$TOOLD" GGDRIFT_L_DEVELOPER_DIR="$LDEV" GGDRIFT_MANIFEST="${MAN:-$HERE/pinned-manifest}" GGDRIFT_ZB1="$TZ1" GGDRIFT_ZB2="$TZ2" GGDRIFT_USEROWNED="$UOWN" \
+      GGDRIFT_L_GIT_CONFIG_PARAMETERS="$LPARAMS" GGDRIFT_L_GIT_CONFIG_GLOBAL="$LGLOBAL" GGDRIFT_L_XDG_CONFIG_HOME="$LXDG" GGDRIFT_L_HOME="$LHOME" GGDRIFT_TOOLDIR="$TOOLD" GGDRIFT_L_DEVELOPER_DIR="$LDEV" GGDRIFT_L_GIT_EXEC_PATH="$LGEP" GGDRIFT_L_GIT_SSH_COMMAND="$LGSC" GGDRIFT_L_https_proxy="$LHP" GGDRIFT_L_SSL_CERT_FILE="$LSCF" GGDRIFT_L_PYTHONNOUSERSITE="$LPNU" GGDRIFT_MANIFEST="${MAN:-$HERE/pinned-manifest}" GGDRIFT_ZB1="$TZ1" GGDRIFT_ZB2="$TZ2" GGDRIFT_USEROWNED="$UOWN" \
       /usr/bin/timeout 120 sh "$SCRIPT" --test </dev/null > "$T/out" 2>&1; echo $?)
 }
 posts() { wc -l < "$T/posts" | tr -d ' '; }
@@ -202,6 +202,12 @@ alarm ".zshenv exports GGSHIELD_TOOL_DIRS (the scan reads no such variable since
 alarm ".zshenv exports DEVELOPER_DIR" 'zshenv core.hooksPath "$T/root" "export DEVELOPER_DIR=/tmp/x"' 'zsh -c: the start-up files export DEVELOPER_DIR'
 alarm ".zshenv exports TOOLCHAINS" 'zshenv core.hooksPath "$T/root" "export TOOLCHAINS=com.x"' 'zsh -c: the start-up files export TOOLCHAINS'
 alarm "launchd sets DEVELOPER_DIR" 'LDEV=/tmp/x' 'launchd sets DEVELOPER_DIR'
+# round 5 (6 Dec 2026, security F1/F3): launchd's GIT_EXEC_PATH, the transport variables (ssh command, proxy, TLS trust) and PYTHONNOUSERSITE are reported like DEVELOPER_DIR
+alarm "launchd sets GIT_EXEC_PATH" 'LGEP=/tmp/x' 'launchd sets GIT_EXEC_PATH'
+alarm "launchd sets GIT_SSH_COMMAND" 'LGSC=/tmp/x' 'launchd sets GIT_SSH_COMMAND'
+alarm "launchd sets https_proxy" 'LHP=http://127.0.0.1:9' 'launchd sets https_proxy'
+alarm "launchd sets SSL_CERT_FILE" 'LSCF=/tmp/x' 'launchd sets SSL_CERT_FILE'
+alarm "launchd sets PYTHONNOUSERSITE" 'LPNU=1' 'launchd sets PYTHONNOUSERSITE'
 tools() { mkdir -p "$T/tools"; printf '\000\001binary' > "$T/tools/ggshield-real"; chmod 755 "$T/tools/ggshield-real"; ln -s ggshield-real "$T/tools/ggshield"; printf '#!/bin/sh\n' > "$T/tools/python3"; chmod 755 "$T/tools/python3"; TOOLD=$T/tools; }
 fresh; tools; rc=$(run); chk "$rc" 0 "tools: a root-owned ggshield (through a symlink) and python3: clean"
 alarm "tools: ggshield resolves (through a symlink) to a file the user owns" 'tools; UOWN=$(/usr/bin/readlink -f "$T/tools/ggshield")' "the scan's ggshield .*resolves to .*ggshield-real, which is not root-owned"

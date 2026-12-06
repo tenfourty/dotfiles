@@ -86,5 +86,45 @@ tcopy PIN10 "$W/envgg:/usr/bin"; rm -f "$W/gg.env"
     sh "$SCANF" origin "$W/remote.git" ) > "$W/PIN10.out" 2>&1 </dev/null
 if [ -s "$W/gg.env" ] && grep -q '^HOME=' "$W/gg.env" && ! grep -Eq '^(PYTHONPATH|PYTHONHOME|HTTPS_PROXY|REQUESTS_CA_BUNDLE|SSL_CERT_FILE|GGSHIELD_TOOL_DIRS|DEVELOPER_DIR)=' "$W/gg.env" && ! ran; then ok "PIN10 ggshield starts under an allowlisted environment: none of the caller's PYTHONPATH, PYTHONHOME, proxy, CA-bundle, GGSHIELD_ or DEVELOPER_DIR variables reach it ($(wc -l < "$W/gg.env" | tr -d ' ') variables)"
 else bad "PIN10 (gg.env: $( [ -s "$W/gg.env" ] && grep -E '^(PYTHONPATH|PYTHONHOME|HTTPS_PROXY|REQUESTS_CA_BUNDLE|SSL_CERT_FILE|GGSHIELD_TOOL_DIRS|DEVELOPER_DIR)=' "$W/gg.env" | tr '\n' ' ' || echo 'ggshield did not start'): $(tr '\n' ' ' < "$W/PIN10.out" | cut -c1-160))"; fi
+# ---- round 5 (6 Dec 2026, security's read of round 4): F1 the remote listing's transport, F2 the python user site, F3 the caller's git and GIT_EXEC_PATH
+# PIN11 (F3): a `git` first on the caller's PATH, and a git-remote helper in a caller's GIT_EXEC_PATH folder, are never run. The first would answer the
+# empty-tree and rev-list questions; the second is found for a URL whose scheme names it (git-remote-ggtest) and would answer the remote listing.
+FG=$W/fakegit; mkdir -p "$FG" "$W/xp"
+printf '#!/bin/sh\necho "git $*" >> "%s/ran"\nexit 1\n' "$W" > "$FG/git"; chmod 755 "$FG/git"
+printf '#!/bin/sh\necho "helper $*" >> "%s/ran"\nexit 1\n' "$W" > "$W/xp/git-remote-ggtest"; chmod 755 "$W/xp/git-remote-ggtest"
+rm -f "$W/ran"
+( cd "$W/repo" && printf '%s\n' "$LINE" | env -i PATH="$FG:$A:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_EXEC_PATH="$W/xp" \
+    sh "$SCAN" origin "ggtest://decoy/x" ) > "$W/PIN11.out" 2>&1 </dev/null; rc11=$?
+if ! ran; then ok "PIN11 a git first on the caller's PATH and a remote helper in the caller's GIT_EXEC_PATH are not run (rc=$rc11)"
+else bad "PIN11 the caller's git or helper ran (rc=$rc11): $(tr '\n' ' ' < "$W/ran" 2>/dev/null | cut -c1-120) / $(tr '\n' ' ' < "$W/PIN11.out" | cut -c1-120)"; fi
+# PIN12 (F1): GIT_SSH_COMMAND, GIT_SSH and GIT_PROXY_COMMAND of the caller are not used for the remote listing (a remote over ssh would run them)
+printf '#!/bin/sh\necho "ssh-env $*" >> "%s/ran"\nexit 1\n' "$W" > "$W/sshlog"; chmod 755 "$W/sshlog"
+rm -f "$W/ran"; scan PIN12 GIT_SSH_COMMAND="$W/sshlog" GIT_SSH="$W/sshlog" GIT_PROXY_COMMAND="$W/sshlog"
+( cd "$W/repo" && printf '%s\n' "$LINE" | env -i PATH="$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$W/sshlog" GIT_SSH="$W/sshlog" GIT_PROXY_COMMAND="$W/sshlog" \
+    sh "$SCAN" origin "ssh://127.0.0.1:1/x.git" ) > "$W/PIN12.out" 2>&1 </dev/null; rc12=$?
+if ! ran && [ "$rc12" -eq 1 ]; then ok "PIN12 the caller's GIT_SSH_COMMAND, GIT_SSH and GIT_PROXY_COMMAND are not used for the remote listing (refused, rc=$rc12)"
+else bad "PIN12 (rc=$rc12 ran=$(ran && echo yes || echo no): $(tr '\n' ' ' < "$W/PIN12.out" | cut -c1-140))"; fi
+# PIN13 (F1, F3): the interpreter that makes the remote listing sees none of the transport variables, GIT_EXEC_PATH, or a caller's PATH folder
+mkdir -p "$W/pyenv"; printf '#!/bin/sh\nenv > "%s/py.env2"\nexec /usr/bin/python3 "$@"\n' "$W" > "$W/pyenv/python3"; chmod 755 "$W/pyenv/python3"
+rm -f "$W/py.env2" "$W/ran"; tcopy PIN13 "$W/good:$W/pyenv"
+( cd "$W/repo" && printf '%s\n' "$LINE" | env -i PATH="$A:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    GIT_SSH_COMMAND=x GIT_SSH=x GIT_PROXY_COMMAND=x GIT_SSL_NO_VERIFY=1 GIT_SSL_CAINFO="$W/evil" GIT_EXEC_PATH="$W/xp" GIT_ASKPASS=x SSH_ASKPASS=x https_proxy=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 all_proxy=x NO_PROXY=x SSL_CERT_FILE="$W/evil" SSL_CERT_DIR="$W/evil" CURL_CA_BUNDLE="$W/evil" \
+    sh "$SCANF" origin "$W/remote.git" ) > "$W/PIN13.out" 2>&1 </dev/null
+if [ -s "$W/py.env2" ] && ! grep -Eqi '^(GIT_SSH|GIT_SSH_COMMAND|GIT_PROXY_COMMAND|GIT_SSL_[A-Z]*|GIT_EXEC_PATH|GIT_ASKPASS|SSH_ASKPASS|[a-z_]*proxy|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE)=' "$W/py.env2" && grep -q '^PATH=.*:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin$' "$W/py.env2" && ! grep -q "^PATH=.*$A" "$W/py.env2"; then ok "PIN13 the listing's interpreter gets no transport variable, no GIT_EXEC_PATH and a PATH without the caller's folders"
+else bad "PIN13 (seen: $(grep -Ei '^(GIT_|[a-z_]*proxy|SSL_|CURL_|SSH_|PATH)' "$W/py.env2" 2>/dev/null | tr '\n' ' ' | cut -c1-240))"; fi
+# PIN14 (F1): the repository's own config naming the transport refuses the push (ssh command, proxy, TLS settings, a protocol's permission), the same repo without it passes
+for kv in 'core.sshCommand=/bin/false' 'http.proxy=http://127.0.0.1:9' 'http.sslVerify=false' 'http.sslCAInfo=/tmp/x' 'http.https://h/.proxy=http://127.0.0.1:9' 'protocol.ext.allow=always' 'ssh.variant=simple' 'core.gitProxy=/bin/false'; do
+    k=${kv%%=*}; v=${kv#*=}; git -C "$W/repo" config "$k" "$v"
+    scan PIN14; rcx=$RC
+    git -C "$W/repo" config --unset-all "$k"
+    if [ "$rcx" -eq 1 ] && grep -q 'sets the transport used to list the remote' "$W/PIN14.out"; then ok "PIN14 repository config $k refuses the push"
+    else bad "PIN14 repository config $k (rc=$rcx: $(tr '\n' ' ' < "$W/PIN14.out" | cut -c1-140))"; fi
+done
+scan PIN14b
+if [ "$RC" -eq 0 ] || grep -q 'is deleted, nothing to scan' "$W/PIN14b.out"; then ok "PIN14b without such a setting the scan goes on (rc=$RC)"
+else bad "PIN14b (rc=$RC: $(tr '\n' ' ' < "$W/PIN14b.out" | cut -c1-140))"; fi
+# PIN15 (F2): ggshield starts with PYTHONNOUSERSITE=1 (so a user site-packages folder, which the user can write, is not on its path), from the PIN10 run
+if [ -s "$W/gg.env" ] && grep -qx 'PYTHONNOUSERSITE=1' "$W/gg.env"; then ok "PIN15 ggshield starts with PYTHONNOUSERSITE=1"
+else bad "PIN15 PYTHONNOUSERSITE=1 is not in ggshield's environment"; fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
