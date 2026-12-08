@@ -181,13 +181,14 @@ def main(argv):
         meta = toks[i].split(b" ")
         if cur is None or len(meta) != 5 or i + 1 >= len(toks):
             refuse("cannot read git's list of changed paths")
-        key = (cur, toks[i + 1], meta[1], meta[3].decode("ascii", "replace"), meta[4])
+        key = (cur, toks[i + 1], meta[1], meta[3].decode("ascii", "replace"))  # status is not part of the key: A against one parent and M against another is the same result
         i += 2
         seen[key] = seen.get(key, 0) + 1
     blobs, pairs, bad, dropped = {}, [], [], []
-    for (cur, path, mode, sha, status), n in seen.items():
+    for (cur, path, mode, sha), n in seen.items():
         if n != nparents[cur]:
             continue  # unchanged against at least one parent
+        status = b"D" if mode == b"000000" else b"X"  # a deletion has destination mode 000000
         try:
             path.decode("utf-8")
         except UnicodeDecodeError:

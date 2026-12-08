@@ -71,7 +71,7 @@ row "M8 octopus where a second parent's commit adds a vendor path: refused" 1 "b
 # M9: an evil octopus: the merge commit adds a vendor path no parent has
 mkdir -p vendor; echo evil > vendor/evil.rs; g add -A; g commit -q --amend --no-edit; g fetch -q origin
 row "M9 octopus merge itself adds a vendor path: refused" 1 "b1 ^origin/main"
-# M10: the whole branch tip pushed with NO remote refs to exclude (range = the tip alone): main's vendor files are in the range as commits and ARE refused
+# M10: main's own commit that adds vendor/new.rs was never pushed, so range "br ^origin/main" holds it as a commit of its own: refused (fail closed)
 fresh m10; g checkout -qb br; echo b > b.txt; commit b; g checkout -q main; mkdir -p vendor; echo new > vendor/new.rs; commit "main adds vendor"
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
 row "M10 range holds main's own unpushed commit that adds vendor: refused (fail closed)" 1 "br ^origin/main"
@@ -85,6 +85,30 @@ row "M11b a new LFS pointer in a normal commit after the merge: refused" 1 "br ^
 # M12: a root commit (no parent) adding a vendor path: refused
 mkdir "$W/m12" && cd "$W/m12" && g init -q . && mkdir -p vendor && echo v > vendor/v.rs && commit root
 row "M12 a root commit adding a vendor path: refused" 1 "HEAD"
+
+# E1 (review, 8 Dec 2026): the merge EDITS a path main added (against the branch parent it is A, against main it is M): differs from every parent, refused
+fresh e1; g checkout -qb br; echo b > b.txt; commit b
+g checkout -q main; echo new > vendor/new.rs; commit "main adds vendor"; g push -q origin main 2>/dev/null
+g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
+echo edited > vendor/new.rs; g add -A; g commit -q --amend --no-edit; g fetch -q origin
+row "E1 the merge edits a vendor path that one parent lacks: refused" 1 "br ^origin/main" red
+# E2: the merge turns a plain file main added into an LFS pointer
+fresh e2; g checkout -qb br; echo b > b.txt; commit b
+g checkout -q main; echo plain > p.bin; commit "main adds p.bin"; g push -q origin main 2>/dev/null
+g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
+printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 5\n' 0 > p.bin; g add -A; g commit -q --amend --no-edit; g fetch -q origin
+row "E2 the merge makes a file one parent lacks an LFS pointer: refused" 1 "br ^origin/main" red
+# E3: the branch deleted vendor/old.rs; the merge of main brings it back with new content (A against br, M against main)
+fresh e3; g checkout -qb br; g rm -q vendor/old.rs; commit del
+g checkout -q main; echo m > m.txt; commit m; g push -q origin main 2>/dev/null
+g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
+mkdir -p vendor; echo changed > vendor/old.rs; g add -A; g commit -q --amend --no-edit; g fetch -q origin
+row "E3 a path deleted on one parent and re-added with new content by the merge: refused" 1 "br ^origin/main" red
+# E5: control, the merge keeps main's version of a path the branch lacks: allowed
+fresh e5; g checkout -qb br; echo b > b.txt; commit b
+g checkout -q main; echo new > vendor/new.rs; commit m; g push -q origin main 2>/dev/null
+g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1; g fetch -q origin
+row "E5 control: the merge keeps main's vendor file: allowed" 0 "br ^origin/main"
 
 echo "rows: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
