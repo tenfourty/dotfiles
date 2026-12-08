@@ -4,7 +4,7 @@
 #   OLD_MAIN=<51d0328's file> OLD_R1=<5a250cf's file> OLD_R2=<7f0fdbc7e0's file> bash test-precheck-merge.sh [WORKDIR]
 #       also runs each row marked [red-on-old] against the file it is red against: they MUST FAIL there. A row marked redM is red against OLD_MAIN (the
 #       round-0 file, git show 51d0328:ggscan/files/ggshield-precheck.py), redR1 against OLD_R1 (git show 5a250cf:...), redR2 against OLD_R2 (git show 7f0fdbc7e0:...).
-#       A variable that is not set skips its rows' red check, so any subset gives a clean run.
+#       A variable that is NOT SET skips its rows' red check, so any subset gives a clean run; one that is set to a missing, empty or unreadable file FAILS those rows.
 # The bug: the precheck read `git diff-tree -m` (one diff per parent) as if every listed path were added by the commit, so a merge of main
 # into a branch listed main's own ignore-list paths (vendor/ ...) as added by the push although the remote has them.
 # No sudo, no install, nothing live touched; WORKDIR must not exist or be empty; nothing is deleted.
@@ -24,11 +24,19 @@ pc() { env -i PATH=/opt/homebrew/bin:/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_
 row() {
     pc "$SRC/files/ggshield-precheck.py" "$3"; rc=$?
     if [ "$rc" = "$2" ]; then ok "$1 (this tree: rc $rc)"; else bad "$1 (this tree: rc $rc, wanted $2)"; fi
-    case "$4" in redM) old=${OLD_MAIN:-} ;; redR1) old=${OLD_R1:-} ;; redR2) old=${OLD_R2:-} ;; *) old= ;; esac
-    if [ -n "$old" ]; then
-        pc "$old" "$3"; rc=$?
-        if [ "$rc" != "$2" ]; then ok "$1 [red-on-old] (old: rc $rc)"; else bad "$1 [red-on-old] (old gave rc $rc, the same as this tree)"; fi
+    case "$4" in redM) set=${OLD_MAIN+y}; old=${OLD_MAIN:-} ;; redR1) set=${OLD_R1+y}; old=${OLD_R1:-} ;; redR2) set=${OLD_R2+y}; old=${OLD_R2:-} ;; *) set=; old= ;; esac
+    if [ -n "$set" ]; then
+        if redcheck "$old" "$2" "$3"; then ok "$1 [red-on-old] ($redmsg)"; else bad "$1 [red-on-old] ($redmsg)"; fi
     fi
+}
+# redcheck OLDFILE EXPECT RANGE: succeeds only when OLDFILE is a readable non-empty regular file AND gives exactly the opposite verdict (1 where 0 was
+# expected, 0 where 1 was expected); any other exit code (python's 2, a crash) or an unusable file is a failure, never a pass. Sets $redmsg.
+redcheck() {
+    if [ ! -f "$1" ] || [ ! -r "$1" ] || [ ! -s "$1" ]; then redmsg="old file '$1' is missing, empty or not a readable file"; return 1; fi
+    pc "$1" "$3"; rc=$?
+    if [ "$2" = 0 ]; then want=1; else want=0; fi
+    if [ "$rc" = "$want" ]; then redmsg="old: rc $rc"; return 0; fi
+    redmsg="old gave rc $rc, wanted exactly $want"; return 1
 }
 # fresh NAME: a bare "remote" and a clone whose main holds vendor/old.rs and r.txt, pushed; cwd = the clone
 fresh() {
@@ -127,6 +135,14 @@ row "D1 a tree listing a vendor path twice, single-parent commit: refused" 1 "d1
 dup d2; g checkout -qb a; echo a > a.txt; g add -A; g commit -qm a
 C=$(g commit-tree -p a -p base -m m "$DT" </dev/null); g update-ref refs/heads/d2 "$C"
 row "D2 a tree listing a vendor path twice, two-parent merge: refused" 1 "d2 ^base ^a" redR2
+
+# S1 (round 4): the red check cannot pass by accident: a missing, empty or non-file OLD path, or one that makes python exit 2, is a failure.
+# (the rows already run: here the helper is called directly with unusable files and must refuse each)
+: > "$W/empty.py"; echo 'import sys; sys.exit(2)' > "$W/exit2.py"
+s1=ok; for f in /nonexistent/old.py "$W/empty.py" "$W"; do redcheck "$f" 1 "d2 ^base ^a" && s1=bad; done
+redcheck "$W/exit2.py" 1 "d2 ^base ^a" && s1=bad
+redcheck "$W/exit2.py" 0 "d2 ^base ^a" && s1=bad
+$s1 "S1 a missing, empty, non-file or exit-2 OLD file never counts as red"
 
 echo "rows: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
