@@ -6,7 +6,7 @@
 Called by the machine-wide pre-push hook (beside it) before each scan of RANGE (one string of rev-list words, as the
 judge takes it). Exit 0 only when every commit of RANGE passes both checks; anything else exits 1 (push refused).
   * every path a commit adds or changes (git diff-tree -z -r --root -m per commit, so nothing is quoted or
-    reinterpreted) is valid UTF-8: ggshield drops a path that is not, and the judge then reads the scan as clean;
+    reinterpreted; for a merge only a path that differs from EVERY parent counts, see main()) is valid UTF-8: ggshield drops a path that is not, and the judge then reads the scan as clean;
   * no blob a commit adds or changes is a Git LFS pointer: git-lfs uploads the object the pointer names from its own
     pre-push, and no scan reads it. Refusing the pointer was judged simpler and sounder than scanning LFS objects
     (which are outside git, can be huge, and need the LFS store). A repo that uses LFS cannot push through this hook.
@@ -154,32 +154,51 @@ def hidden_binary(commits, pairs):
 def main(argv):
     if len(argv) != 1 or not argv[0].split():
         refuse("usage: ggshield-precheck.py RANGE")
-    commits = git("rev-list", *argv[0].split(), "--").split()
+    nparents = {}
+    for line in git("rev-list", "--parents", *argv[0].split(), "--").splitlines():
+        f = line.split()
+        nparents[f[0].decode("ascii", "replace")] = max(1, len(f) - 1)  # a root commit has one diff, against nothing
+    commits = [c.encode() for c in nparents]
     if not commits:
         return 0
-    raw = git("diff-tree", "--stdin", "-z", "-r", "--root", "-m", "--no-renames", "--no-commit-id", "--raw",
+    # No --no-commit-id: with -m git prints one diff per parent of a merge, each led by the commit's sha, and the
+    # sha is how the diffs are told apart. A path counts as added or changed by a merge only when ALL its parents'
+    # diffs list it with the same mode and blob (a path already in one parent is that parent's, which is either on
+    # the remote or in this range and checked as its own commit); a path new to every parent is still checked.
+    raw = git("diff-tree", "--stdin", "-z", "-r", "--root", "-m", "--no-renames", "--raw",
               "--no-ext-diff", "--no-color", data=b"\n".join(commits) + b"\n")
     toks = raw.split(b"\0")
     if toks and toks[-1] == b"":
         toks.pop()
-    blobs, pairs, bad, dropped, i = {}, [], [], [], 0
+    seen, cur, i = {}, None, 0
     while i < len(toks):
+        if not toks[i].startswith(b":"):  # a commit's header: its sha
+            cur = toks[i].decode("ascii", "replace")
+            if cur not in nparents:
+                refuse("cannot read git's list of changed paths")
+            i += 1
+            continue
         meta = toks[i].split(b" ")
-        if not toks[i].startswith(b":") or len(meta) != 5 or i + 1 >= len(toks):
+        if cur is None or len(meta) != 5 or i + 1 >= len(toks):
             refuse("cannot read git's list of changed paths")
-        path = toks[i + 1]
+        key = (cur, toks[i + 1], meta[1], meta[3].decode("ascii", "replace"), meta[4])
         i += 2
+        seen[key] = seen.get(key, 0) + 1
+    blobs, pairs, bad, dropped = {}, [], [], []
+    for (cur, path, mode, sha, status), n in seen.items():
+        if n != nparents[cur]:
+            continue  # unchanged against at least one parent
         try:
             path.decode("utf-8")
         except UnicodeDecodeError:
             bad.append(path)
             continue
-        if meta[4] != b"D" and any(r.search(path.decode("utf-8")) for r in IGNORED_REGEXES):
+        if status != b"D" and any(r.search(path.decode("utf-8")) for r in IGNORED_REGEXES):
             dropped.append(path)
-        if meta[4] != b"D" and meta[1] in REGULAR:
-            blobs.setdefault(meta[3].decode("ascii", "replace"), path)
-        if meta[4] != b"D" and meta[1] in PLAIN:
-            pairs.append((meta[3].decode("ascii", "replace"), path))
+        if status != b"D" and mode in REGULAR:
+            blobs.setdefault(sha, path)
+        if status != b"D" and mode in PLAIN:
+            pairs.append((sha, path))
     if bad:
         refuse("the push adds " + str(len(bad)) + " path(s) that are not valid UTF-8 (first: " + shown(bad[0]) +
                "), which ggshield would drop unscanned")
