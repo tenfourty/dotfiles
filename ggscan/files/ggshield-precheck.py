@@ -186,8 +186,8 @@ def main(argv):
         seen[key] = seen.get(key, 0) + 1
     blobs, pairs, bad, dropped = {}, [], [], []
     for (cur, path, mode, sha), n in seen.items():
-        if n != nparents[cur]:
-            continue  # unchanged against at least one parent
+        if n < nparents[cur]:
+            continue  # unchanged against at least one parent (a tree that lists an entry twice only raises n: that fails closed)
         status = b"D" if mode == b"000000" else b"X"  # a deletion has destination mode 000000
         try:
             path.decode("utf-8")

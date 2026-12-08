@@ -1,8 +1,10 @@
 #!/bin/bash
 # test-precheck-merge.sh -- rows for files/ggshield-precheck.py on merge commits (bead runcove-knjke, 8 Dec 2026).
 #   bash test-precheck-merge.sh [WORKDIR]            this tree's precheck: every row PASS
-#   OLD=<path to an older ggshield-precheck.py> bash test-precheck-merge.sh [WORKDIR]
-#       also runs the rows marked [red-on-old] against that file: they MUST FAIL there (git show HEAD~:ggscan/files/ggshield-precheck.py > file)
+#   OLD_MAIN=<51d0328's file> OLD_R1=<5a250cf's file> OLD_R2=<7f0fdbc7e0's file> bash test-precheck-merge.sh [WORKDIR]
+#       also runs each row marked [red-on-old] against the file it is red against: they MUST FAIL there. A row marked redM is red against OLD_MAIN (the
+#       round-0 file, git show 51d0328:ggscan/files/ggshield-precheck.py), redR1 against OLD_R1 (git show 5a250cf:...), redR2 against OLD_R2 (git show 7f0fdbc7e0:...).
+#       A variable that is not set skips its rows' red check, so any subset gives a clean run.
 # The bug: the precheck read `git diff-tree -m` (one diff per parent) as if every listed path were added by the commit, so a merge of main
 # into a branch listed main's own ignore-list paths (vendor/ ...) as added by the push although the remote has them.
 # No sudo, no install, nothing live touched; WORKDIR must not exist or be empty; nothing is deleted.
@@ -22,8 +24,9 @@ pc() { env -i PATH=/opt/homebrew/bin:/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_
 row() {
     pc "$SRC/files/ggshield-precheck.py" "$3"; rc=$?
     if [ "$rc" = "$2" ]; then ok "$1 (this tree: rc $rc)"; else bad "$1 (this tree: rc $rc, wanted $2)"; fi
-    if [ "$4" = red ] && [ -n "${OLD:-}" ]; then
-        pc "$OLD" "$3"; rc=$?
+    case "$4" in redM) old=${OLD_MAIN:-} ;; redR1) old=${OLD_R1:-} ;; redR2) old=${OLD_R2:-} ;; *) old= ;; esac
+    if [ -n "$old" ]; then
+        pc "$old" "$3"; rc=$?
         if [ "$rc" != "$2" ]; then ok "$1 [red-on-old] (old: rc $rc)"; else bad "$1 [red-on-old] (old gave rc $rc, the same as this tree)"; fi
     fi
 }
@@ -38,7 +41,7 @@ commit() { g add -A && g commit -qm "$1"; }
 fresh m1; g checkout -qb br; echo b > b.txt; commit b
 g checkout -q main; mkdir -p vendor; echo new > vendor/new.rs; commit "main adds vendor"; g push -q origin main 2>/dev/null
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1; g fetch -q origin
-row "M1 merge of main brings an ignore-list path the remote already has: allowed" 0 "br ^origin/main" red
+row "M1 merge of main brings an ignore-list path the remote already has: allowed" 0 "br ^origin/main" redM
 # M2: same, but the merge itself adds another vendor path no parent has (an evil merge): refused
 mkdir -p vendor; echo evil > vendor/evil.rs; g add -A; g commit -q --amend --no-edit
 row "M2 the merge adds a vendor path new to every parent: refused" 1 "br ^origin/main"
@@ -61,7 +64,7 @@ fresh m7; g checkout -qb b1; echo 1 > one.txt; commit one; g checkout -q main; g
 g checkout -q main; mkdir -p vendor; echo new > vendor/new.rs; commit "main adds vendor"; g push -q origin main 2>/dev/null
 g checkout -q b1; g merge -q --no-edit b2 main >/dev/null 2>&1; g fetch -q origin
 [ "$(g rev-list --parents -1 HEAD | wc -w)" -eq 4 ] && ok "M7 setup: HEAD is an octopus with 3 parents" || bad "M7 setup: HEAD is not an octopus"
-row "M7 octopus (b1 + b2 + main) bringing main's vendor path: allowed" 0 "b1 ^origin/main" red
+row "M7 octopus (b1 + b2 + main) bringing main's vendor path: allowed" 0 "b1 ^origin/main" redM
 # M8: the same octopus where b2 itself added a vendor path: refused (b2's commit is in the range)
 fresh m8; g checkout -qb b1; echo 1 > one.txt; commit one; g checkout -q main; g checkout -qb b2; mkdir -p vendor; echo 2 > vendor/two.rs; commit two
 g checkout -q main; echo m > m.txt; commit m; g push -q origin main 2>/dev/null
@@ -79,7 +82,7 @@ row "M10 range holds main's own unpushed commit that adds vendor: refused (fail 
 fresh m11; g checkout -qb br; echo b > b.txt; commit b; g checkout -q main
 printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 5\n' 0 > p.bin; commit lfs; g push -q origin main 2>/dev/null
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1; g fetch -q origin
-row "M11 merge brings an LFS pointer the remote already has: allowed" 0 "br ^origin/main" red
+row "M11 merge brings an LFS pointer the remote already has: allowed" 0 "br ^origin/main" redM
 printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 6\n' 1 > q.bin; commit lfs2
 row "M11b a new LFS pointer in a normal commit after the merge: refused" 1 "br ^origin/main"
 # M12: a root commit (no parent) adding a vendor path: refused
@@ -91,24 +94,39 @@ fresh e1; g checkout -qb br; echo b > b.txt; commit b
 g checkout -q main; echo new > vendor/new.rs; commit "main adds vendor"; g push -q origin main 2>/dev/null
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
 echo edited > vendor/new.rs; g add -A; g commit -q --amend --no-edit; g fetch -q origin
-row "E1 the merge edits a vendor path that one parent lacks: refused" 1 "br ^origin/main" red
+row "E1 the merge edits a vendor path that one parent lacks: refused" 1 "br ^origin/main" redR1
 # E2: the merge turns a plain file main added into an LFS pointer
 fresh e2; g checkout -qb br; echo b > b.txt; commit b
 g checkout -q main; echo plain > p.bin; commit "main adds p.bin"; g push -q origin main 2>/dev/null
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
 printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 5\n' 0 > p.bin; g add -A; g commit -q --amend --no-edit; g fetch -q origin
-row "E2 the merge makes a file one parent lacks an LFS pointer: refused" 1 "br ^origin/main" red
+row "E2 the merge makes a file one parent lacks an LFS pointer: refused" 1 "br ^origin/main" redR1
 # E3: the branch deleted vendor/old.rs; the merge of main brings it back with new content (A against br, M against main)
 fresh e3; g checkout -qb br; g rm -q vendor/old.rs; commit del
 g checkout -q main; echo m > m.txt; commit m; g push -q origin main 2>/dev/null
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1
 mkdir -p vendor; echo changed > vendor/old.rs; g add -A; g commit -q --amend --no-edit; g fetch -q origin
-row "E3 a path deleted on one parent and re-added with new content by the merge: refused" 1 "br ^origin/main" red
+row "E3 a path deleted on one parent and re-added with new content by the merge: refused" 1 "br ^origin/main" redR1
 # E5: control, the merge keeps main's version of a path the branch lacks: allowed
 fresh e5; g checkout -qb br; echo b > b.txt; commit b
 g checkout -q main; echo new > vendor/new.rs; commit m; g push -q origin main 2>/dev/null
 g checkout -q br; g merge -q --no-edit main >/dev/null 2>&1; g fetch -q origin
 row "E5 control: the merge keeps main's vendor file: allowed" 0 "br ^origin/main"
+
+# D1/D2 (round 3 delta read): a tree that lists the same entry twice (git hash-object -t tree --literally) makes diff-tree list the path twice per parent;
+# a count compared with != the number of parents then skipped it. D1 single parent, D2 a two-parent merge.
+hex() { printf "%s" "$1" | xxd -r -p; }
+dup() { # NAME: a repo with a base commit tagged base, $DT = a root tree whose vendor/ lists x.rs twice with one blob
+    mkdir "$W/$1" && cd "$W/$1" && g init -q . && echo r > r.txt && g add -A && g commit -qm base && g tag base || exit 2
+    B=$(printf 'evil\n' | g hash-object -w --stdin); RB=$(g rev-parse HEAD:r.txt)
+    { printf '100644 x.rs\0'; hex "$B"; printf '100644 x.rs\0'; hex "$B"; } > vt.bin; VT=$(g hash-object -t tree --literally -w vt.bin)
+    { printf '100644 r.txt\0'; hex "$RB"; printf '40000 vendor\0'; hex "$VT"; } > tt.bin; DT=$(g hash-object -t tree --literally -w tt.bin)
+}
+dup d1; C=$(g commit-tree -p HEAD -m dup "$DT" </dev/null); g update-ref refs/heads/d1 "$C"
+row "D1 a tree listing a vendor path twice, single-parent commit: refused" 1 "d1 ^base" redR2
+dup d2; g checkout -qb a; echo a > a.txt; g add -A; g commit -qm a
+C=$(g commit-tree -p a -p base -m m "$DT" </dev/null); g update-ref refs/heads/d2 "$C"
+row "D2 a tree listing a vendor path twice, two-parent merge: refused" 1 "d2 ^base ^a" redR2
 
 echo "rows: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
