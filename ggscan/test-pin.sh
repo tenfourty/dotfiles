@@ -25,8 +25,8 @@ GITPATH=/opt/homebrew/bin:/usr/bin:/bin
 A=$W/attacker; mkdir -p "$A"
 for t in ggshield python3; do printf '#!/bin/sh\necho "%s $*" >> "%s/ran"\nexit 0\n' "$t" "$W" > "$A/$t"; chmod 755 "$A/$t"; done
 # a remote and a repository whose push deletes a branch
-git init -q --bare "$W/remote.git" || exit 2
-git init -q -b main "$W/repo" && ( cd "$W/repo" && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && git remote add origin "$W/remote.git" && git push -q origin main ) || exit 2
+# The remote is made by a bare clone, never by a push: on a Mac with the scan installed, a set-up push would run the real hook (9 Dec 2026).
+git init -q -b main "$W/repo" && ( cd "$W/repo" && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one ) && git clone -q --bare "$W/repo" "$W/remote.git" && ( cd "$W/repo" && git remote add origin "$W/remote.git" && git fetch -q origin ) || exit 2
 Z=0000000000000000000000000000000000000000
 LINE="(delete) $Z refs/heads/main $(git -C "$W/repo" rev-parse HEAD)"
 scan() { # NAME [VAR=VAL...] : the scan with PATH = attacker folder first; output in $W/NAME.out, rc in RC
@@ -150,5 +150,28 @@ else bad "PIN14b (rc=$RC: $(tr '\n' ' ' < "$W/PIN14b.out" | cut -c1-140))"; fi
 # PIN15 (F2): ggshield starts with PYTHONNOUSERSITE=1 (so a user site-packages folder, which the user can write, is not on its path), from the PIN10 run
 if [ -s "$W/gg.env" ] && grep -qx 'PYTHONNOUSERSITE=1' "$W/gg.env"; then ok "PIN15 ggshield starts with PYTHONNOUSERSITE=1"
 else bad "PIN15 PYTHONNOUSERSITE=1 is not in ggshield's environment"; fi
+# PIN16 (round 24, 9 Dec 2026, security): no credential reaches stderr. A fake token in the push URL's userinfo, or in a per-URL config key,
+# must not be printed when the push is refused. [red-on-old] the scan at 89082f7 prints the URL and the key whole.
+TOK=FAKETOKENpin16Zq9
+scanu() { # NAME URL [VAR=VAL...] : as scan, with the push URL given
+    n=$1; u=$2; shift 2
+    ( cd "$W/repo" && printf '%s\n' "$LINE" | env -i PATH="$A:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 "$@" sh "$SCANF" origin "$u" ) > "$W/$n.out" 2>&1 </dev/null
+    RC=$?; }
+# PIN16a: the remote cannot be listed (nothing listens on port 9): refused, and the token is not printed
+scanu PIN16a "https://user:$TOK@127.0.0.1:9/r.git"
+if [ "$RC" -eq 1 ] && grep -q 'cannot list the refs of the remote (https://…@127.0.0.1:9/r.git)' "$W/PIN16a.out" && ! grep -q "$TOK" "$W/PIN16a.out"; then ok "PIN16a a failed listing does not print the URL's token"
+else bad "PIN16a (rc=$RC token-printed=$(grep -c "$TOK" "$W/PIN16a.out"): $(tr '\n' ' ' < "$W/PIN16a.out" | sed "s/$TOK/<TOKEN>/g" | cut -c1-200))"; fi
+# PIN16b: the URL is rewritten by an insteadOf: refused, and the token is not printed
+git -C "$W/repo" config "url.https://elsewhere.invalid/.insteadOf" "https://user:$TOK@h.invalid/"
+scanu PIN16b "https://user:$TOK@h.invalid/r.git"
+git -C "$W/repo" config --remove-section "url.https://elsewhere.invalid/"
+if [ "$RC" -eq 1 ] && grep -q 'is rewritten by a url' "$W/PIN16b.out" && ! grep -q "$TOK" "$W/PIN16b.out"; then ok "PIN16b a rewritten URL is refused without printing its token"
+else bad "PIN16b (rc=$RC token-printed=$(grep -c "$TOK" "$W/PIN16b.out"): $(tr '\n' ' ' < "$W/PIN16b.out" | sed "s/$TOK/<TOKEN>/g" | cut -c1-200))"; fi
+# PIN16c: a per-URL transport key whose URL holds a token: refused, the key is shown masked (http.…proxy), the token is not printed
+git -C "$W/repo" config "http.https://user:$TOK@h.invalid/.proxy" http://127.0.0.1:9
+scan PIN16c
+git -C "$W/repo" config --unset-all "http.https://user:$TOK@h.invalid/.proxy"
+if [ "$RC" -eq 1 ] && grep -q 'sets the transport used to list the remote (http.…proxy' "$W/PIN16c.out" && ! grep -q "$TOK" "$W/PIN16c.out"; then ok "PIN16c a per-URL key is shown masked, without its token"
+else bad "PIN16c (rc=$RC token-printed=$(grep -c "$TOK" "$W/PIN16c.out"): $(tr '\n' ' ' < "$W/PIN16c.out" | sed "s/$TOK/<TOKEN>/g" | cut -c1-200))"; fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

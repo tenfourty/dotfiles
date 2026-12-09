@@ -3,7 +3,8 @@
 # ggshield-hook-version: 3 (round 7: the SCAN half of the old pre-push; the forced folder's pre-push now only chains)
 # Tested against ggshield 1.56.1 and 1.57.0 (ggshield-oversize.py accepts only 1.57.0 when a file was skipped for size).
 #
-# Machine-wide pre-push SCAN, run from the git config hook hook.ggscan (event pre-push, in ~/.gitconfig, 20 Nov 2026 round 7,
+# Machine-wide pre-push SCAN, run from the git config hook hook.ggscan (event pre-push; since 5 Dec its command is forced through GIT_CONFIG_* by
+# ~/.zshenv and the launchd agent and written to /etc/gitconfig and the Homebrew gits' system config by install.sh, no longer in ~/.gitconfig; 20 Nov 2026 round 7,
 # d_01M7X64FDKQ1Z28H81ZH9FNB4C): git runs config hooks with no environment at all, so the scan holds for an IDE or GUI tool, `env -i`,
 # or a tool with its own GIT_CONFIG_*. It runs ONCE per push: the forced folder's own pre-push only chains to the repo's pre-push.
 # Git runs the config hook BEFORE the hooks-folder hook and a failing config hook does NOT stop the folder hook (measured, git 2.54), so
@@ -227,6 +228,20 @@ _ggshield_pin_git_env
 # URL git hands this hook as $2), never the local refs/remotes/*: those go stale, and a branch deleted or scrubbed
 # on the server would count as pushed. Only commits present here can be excluded. A failed ls-remote refuses; no
 # URL given (git always gives one) excludes nothing, so the whole history is scanned (more, never less).
+# Round 24 (9 Dec 2026, security): nothing a push prints may carry a credential. A URL is shown without its userinfo
+# (https://user:TOKEN@host/... prints as https://…@host/...), and a config key as section.…variable or key#<hash>, never whole
+# (a per-URL key such as http.<url>.proxy can hold a token in its URL). Control characters are dropped from both.
+_ggshield_urlshow() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | LC_ALL=C sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1…@#'; }
+_ggshield_kshow() { # the drift check's kshow, with ssh added to the known sections
+    case $1 in
+    *.*) _k_s=${1%%.*}; _k_v=${1##*.}
+         case $(printf %s "$_k_s" | tr 'A-Z' 'a-z') in
+         core|hook|url|http|https|ssh|credential|include|includeif|safe|user|init|remote|branch|filter|diff|protocol|alias|gpg|commit|pull|push|fetch|transfer|receive|uploadpack)
+             case $_k_v in [A-Za-z]*) case $_k_v in *[!A-Za-z0-9-]*) ;; *) [ ${#_k_v} -le 40 ] && { printf '%s.…%s' "$_k_s" "$_k_v"; return; } ;; esac ;; esac ;;
+         esac ;;
+    esac
+    printf 'key#%s' "$(printf %s "$1" | shasum -a 256 | cut -c1-8)"
+}
 _ggshield_not_remotes=
 if [ -n "${2:-}" ]; then
     # Round 16: git hands this hook the URL the push goes to, after its own rewriting (url.<base>.pushInsteadOf, or insteadOf). `git ls-remote "$2"`
@@ -235,7 +250,7 @@ if [ -n "${2:-}" ]; then
     # difference, or a failure, refuses. Under the pin this reads the same config files as the push (the pin never touches GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM,
     # and a `git -c url...` of the caller is already in $2 when it matters).
     if ! _ggshield_url=$(git ls-remote --get-url -- "$2" </dev/null 2>/dev/null) || [ "$_ggshield_url" != "$2" ]; then
-        echo "ggshield: the URL of this push ($2) is rewritten by a url.<base>.insteadOf setting (or cannot be checked), so the remote listing could ask another repository than the push goes to; the push is refused" >&2
+        echo "ggshield: the URL of this push ($(_ggshield_urlshow "$2")) is rewritten by a url.<base>.insteadOf setting (or cannot be checked), so the remote listing could ask another repository than the push goes to; the push is refused" >&2
         exit 1
     fi
     # Round 5, F1 (widened in round 6): the listing is the evidence of what the remote holds, so it must go over the transport the machine's own
@@ -251,12 +266,12 @@ if [ -n "${2:-}" ]; then
         exit 1
     fi
     if [ -n "$_ggshield_tr" ]; then
-        echo "ggshield: the git config in effect (any scope, or the command line) sets the transport used to list the remote ($(printf '%s\n' "$_ggshield_tr" | sort -u | head -n 3 | tr '\n' ' ')): the remote listing could ask another place than the push goes to, so the push is refused; unset it" >&2
+        echo "ggshield: the git config in effect (any scope, or the command line) sets the transport used to list the remote ($(printf '%s\n' "$_ggshield_tr" | sort -u | head -n 3 | while IFS= read -r _k; do _ggshield_kshow "$_k"; printf ' '; done)): the remote listing could ask another place than the push goes to, so the push is refused; unset it" >&2
         exit 1
     fi
     # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).
 if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 "$_ggshield_py" -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git -c core.sshCommand=ssh -c ssh.variant=ssh -c http.proxy= -c http.sslVerify=true -c protocol.ext.allow=never ls-remote --refs -- "$2" </dev/null); then
-        echo "ggshield: cannot list the refs of the remote ($2), so the push is refused" >&2
+        echo "ggshield: cannot list the refs of the remote ($(_ggshield_urlshow "$2")), so the push is refused" >&2
         exit 1
     fi
     if ! _ggshield_have=$(printf '%s\n' "$_ggshield_ls" | awk 'NF >= 2 && $1 ~ /^[0-9a-f]+$/ { print $1 "^{commit}" }' |

@@ -77,11 +77,11 @@
 #     for a compiled binary; `#!/usr/bin/env` is itself a finding) and /usr/local/bin/python3 must resolve to regular files owned by root. It does NOT test
 #     group-writability of the target (a Python.framework python3.12 is root:admin 0775 on this Mac), so a member of admin can still replace one. DEVELOPER_DIR,
 #     SDKROOT and TOOLCHAINS (which steer /usr/bin/python3, the Xcode shim; the scan no longer uses it and unsets them) are reported like GGSHIELD_* above.
-#   - the scan's own tools (round 2, 5 Dec 2026): ggshield-prepush-scan takes ggshield from /usr/local/bin and python3 from /usr/local/bin
-#     or /usr/bin, not from PATH, so a file dropped into ~/.local/bin or a mise shim no longer stands in for the scanner. This check does
+#   - the scan's own tools (round 2, 5 Dec 2026; one fixed interpreter since 8 Dec): ggshield-prepush-scan takes ggshield and python3 from
+#     /usr/local/bin only, not from PATH, so a file dropped into ~/.local/bin or a mise shim no longer stands in for the scanner. This check does
 #     not look at those two files: /usr/local/bin is root-owned but not part of the manifest, so a root-run installer, brew or
-#     any admin step that replaces /usr/local/bin/ggshield or python3 is not seen. The scan's `git` calls (ls-remote, cat-file, the
-#     judge's git) still find git through PATH, as the pushing git does; only the three git paths above are probed.
+#     any admin step that replaces /usr/local/bin/ggshield or python3 is not seen. Since 8 Dec the scan runs git and its other tools
+#     from its own fixed PATH (/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin), never the caller's; only the three git paths above are probed.
 #     Round 3 (6 Dec 2026): the scan has NO override of those folders (round 2's test-only GGSHIELD_TOOL_DIRS is gone from it; the suites run a
 #     test copy). A GGSHIELD_* variable in the environment of a push therefore changes nothing, but one exported by a start-up file would
 #     mean someone is trying to steer the scan, so the zsh probes still report any; launchd's environment and a one-off `GGSHIELD_X=y git push`
