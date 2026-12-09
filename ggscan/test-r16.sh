@@ -25,7 +25,7 @@ ok() { pass=$((pass+1)); echo "PASS $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 ONLY=${ONLY:-}
 want() { [ -z "$ONLY" ] || case " $ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
-GITPATH=/opt/homebrew/bin:/usr/bin:/bin
+GITPATH=/opt/homebrew/bin:/usr/bin:/bin   # the PUSHING git and the test driver: the scan itself resets PATH to /usr/local/bin:/usr/bin:..., so its own git is never Homebrew's
 g() { env -i PATH=$GITPATH HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git "$@"; }
 BREW=/opt/homebrew/etc/gitconfig; BREWSHA=$(shasum -a 256 < "$BREW" | cut -d" " -f1)   # round 3: taken at the start (it was a pinned sha that went stale when the live file changed); the guard asks that the suite did not touch it
 nogrep() { ! grep -q "$1" "$2"; }   # PATTERN FILE: the text is not in the file

@@ -77,15 +77,20 @@
 #     for a compiled binary; `#!/usr/bin/env` is itself a finding) and /usr/local/bin/python3 must resolve to regular files owned by root. It does NOT test
 #     group-writability of the target (a Python.framework python3.12 is root:admin 0775 on this Mac), so a member of admin can still replace one. DEVELOPER_DIR,
 #     SDKROOT and TOOLCHAINS (which steer /usr/bin/python3, the Xcode shim; the scan no longer uses it and unsets them) are reported like GGSHIELD_* above.
-#   - the scan's own tools (round 2, 5 Dec 2026): ggshield-prepush-scan takes ggshield from /usr/local/bin and python3 from /usr/local/bin
-#     or /usr/bin, not from PATH, so a file dropped into ~/.local/bin or a mise shim no longer stands in for the scanner. This check does
-#     not look at those two files: /usr/local/bin is root-owned but not part of the manifest, so a root-run installer, brew or
-#     any admin step that replaces /usr/local/bin/ggshield or python3 is not seen. The scan's `git` calls (ls-remote, cat-file, the
-#     judge's git) still find git through PATH, as the pushing git does; only the three git paths above are probed.
-#     Round 3 (6 Dec 2026): the scan has NO override of those folders (round 2's test-only GGSHIELD_TOOL_DIRS is gone from it; the suites run a
-#     test copy). A GGSHIELD_* variable in the environment of a push therefore changes nothing, but one exported by a start-up file would
-#     mean someone is trying to steer the scan, so the zsh probes still report any; launchd's environment and a one-off `GGSHIELD_X=y git push`
-#     are not seen.
+#   - the scan's own tools (round 2, 5 Dec 2026; reworded round 8): ggshield-prepush-scan takes ggshield and python3 from /usr/local/bin only (round 4: no
+#     /usr/bin python3, the Xcode shim), not from PATH, so a file dropped into ~/.local/bin or a mise shim does not stand in for the scanner. Section 5
+#     DOES look at them, by realpath and owner (the limit of round 4 above: root-owned regular files, group-writability of the target not tested), as it does
+#     for a git, ssh or awk in /usr/local/bin, which the scan's fixed PATH (/usr/local/bin, then /usr/bin, /bin, /usr/sbin, /sbin: never Homebrew's folder
+#     and never the caller's PATH) would run first. What it does not see: a /usr/bin tool, which is Apple's and root-owned, and any replacement made by root
+#     itself (an installer, brew run as root, an admin step) after the last run. The scan's `git` calls (ls-remote, cat-file, the judge's git) come from that
+#     fixed list, not from the pushing git's PATH, so the Homebrew git (the pusher on this Mac) is probed as a pusher (section 4), not as the scan's own git.
+#     Round 3 (6 Dec 2026): the scan has NO override of its tool folders (round 2's test-only GGSHIELD_TOOL_DIRS is gone from it; the suites run a
+#     test copy). A GGSHIELD_* variable in the environment of a push therefore changes nothing, but one exported by a start-up file or set by launchd (round 8)
+#     would mean someone is trying to steer the scan, so the zsh probes and the launchd list report any; a one-off `GGSHIELD_X=y git push` is not seen. The zsh
+#     probes report GIT_SSL_CAINFO apart (round 8, security's ruling of 9 Dec 2026, runcove-0cn27.256.7): it is allowed ONLY when its realpath is a regular file
+#     directly in ~/Library/Application Support/com.gitguardian.desktop or exactly ~/.cache/gitguardian-shell-ca.pem (no `..`, no symlink leading out) AND
+#     the same probe's HTTPS_PROXY is http(s)://gitguardian@127.0.0.1 or [::1] (the URL is never shown or sent out of the probe); GIT_SSL_NO_VERIFY,
+#     GIT_SSL_CAPATH, GIT_PROXY_*, http.sslVerify and every other GIT_* stay findings. Residual, accepted: a CA file planted in that folder by the user.
 #   - the check runs from / with a clean environment: a repo's own .git/config and a worktree config are never
 #     read (the global and system includeIf FILES are read, whatever their condition), so a repo-local `hook.ggscan.enabled=false` or `core.hooksPath` is not seen (the forced environment outranks a repo's
 #     hooksPath; nothing outranks `git -c`, `--no-verify`, or a process's own GIT_CONFIG_*).
@@ -250,7 +255,7 @@ lget() { # NAME: launchd's value
 for nm in GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME DEVELOPER_DIR SDKROOT TOOLCHAINS \
     GIT_EXEC_PATH GIT_SSH GIT_SSH_COMMAND GIT_PROXY_COMMAND GIT_SSL_NO_VERIFY GIT_SSL_CAINFO GIT_SSL_CAPATH GIT_SSL_CERT GIT_SSL_KEY GIT_ASKPASS \
     GIT_SSH_VARIANT GIT_ALLOW_PROTOCOL GIT_CURL_VERBOSE GIT_CURL_FTP_NO_EPSV GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME GIT_HTTP_USER_AGENT \
-    GIT_HTTP_MAX_REQUESTS GIT_HTTP_PROACTIVE_AUTH GIT_SSL_VERSION SSH_ASKPASS CURL_CA_BUNDLE \
+    GIT_HTTP_MAX_REQUESTS GIT_HTTP_PROACTIVE_AUTH GIT_SSL_VERSION SSH_ASKPASS CURL_CA_BUNDLE GGSHIELD_TOOL_DIRS \
     http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE SSL_CERT_DIR; do
     [ -z "$(lget $nm)" ] || d "launchd sets $nm (value not shown): it overrides or hides git config"
 done
@@ -318,6 +323,20 @@ echo "@@P@@WHENCEW=$(whence -w git)"
 echo "@@P@@WHENCEP=$(whence -p git)"
 echo "@@P@@HOMEV=$HOME"
 echo "@@P@@XDGV=${XDG_CONFIG_HOME+set}"
+echo "@@P@@CAS=${GIT_SSL_CAINFO+set}"
+echo "@@P@@CAV=${${GIT_SSL_CAINFO//$'\n'/<nl>}//$'\r'/<cr>}"
+_px=0
+if [[ $HTTPS_PROXY == (http|https)://* ]]; then
+    _a=${HTTPS_PROXY#*://}; _a=${_a%%[/?#]*}
+    if [[ $_a == *@* && ${#${_a//[^@]/}} -eq 1 ]]; then
+        _u=${_a%@*}; _u=${_u%%:*}; _h=${_a#*@}
+        if [[ $_h == \[* ]]; then _hh=${_h%%\]*}]; else _hh=${_h%%:*}; fi
+        _rest=${_h#"$_hh"}
+        [[ $_u == gitguardian && ( $_hh == 127.0.0.1 || $_hh == '[::1]' ) && $_rest == (|:<->) ]] && _px=1
+    fi
+    [[ -z $https_proxy || $https_proxy == $HTTPS_PROXY ]] || _px=0
+fi
+echo "@@P@@PXOK=$_px"
 /usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_|GGSHIELD_|DEVELOPER_DIR$|SDKROOT$|TOOLCHAINS$)' | /usr/bin/sed 's/^/@@P@@ENV /'
 echo "@@P@@HP=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get core.hooksPath)"
 echo "@@P@@HC=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get-all hook.ggscan.command | /usr/bin/tr '\n' '|')"
@@ -332,6 +351,35 @@ exit 0
 ZSEOF
 )
 KVWANT=$(printf '%s\n' "GIT_CONFIG_COUNT=5" "GIT_CONFIG_KEY_0=core.hookspath" "GIT_CONFIG_VALUE_0=$ROOT" "GIT_CONFIG_KEY_1=hook.ggscan.command" "GIT_CONFIG_VALUE_1=$SCAN" "GIT_CONFIG_KEY_2=hook.ggscan.event" "GIT_CONFIG_VALUE_2=pre-push" "GIT_CONFIG_KEY_3=hook.ggscan.enabled" "GIT_CONFIG_VALUE_3=true" "GIT_CONFIG_KEY_4=hook.pre-push.enabled" "GIT_CONFIG_VALUE_4=true" | LC_ALL=C sort | shasum -a 256 | cut -d' ' -f1)
+cclass() { # VALUE: where a GIT_SSL_CAINFO points. vault-bundle: a regular file directly in the GitGuardian app support folder; vault-dedupe: exactly
+    # ~/.cache/gitguardian-shell-ca.pem (the copy ~/.local/share/gg-ca-dedupe.sh makes); anything else, a `..` or `.` component, a symlink that leads out of
+    # either place and a folder that is itself a symlink: other. The value is only compared, never printed.
+    _v=$1; _as="$GH/Library/Application Support/com.gitguardian.desktop"; _ch="$GH/.cache"; _dd="$_ch/gitguardian-shell-ca.pem"
+    case $_v in /*) ;; *) echo other; return ;; esac
+    case "$_v/" in */../* | */./*) echo other; return ;; esac
+    _rp=$(to 10 /usr/bin/readlink -f "$_v" </dev/null 2>/dev/null)
+    case $_rp in /*) ;; *) echo other; return ;; esac
+    [ -f "$_rp" ] || { echo other; return; }
+    case $_v in
+    "$_as"/*)
+        _b=${_v#"$_as"/}
+        case $_b in '' | */*) echo other; return ;; esac
+        [ ! -L "$_as" ] && [ "$(dirname "$_rp")" = "$(to 10 /usr/bin/readlink -f "$_as" </dev/null 2>/dev/null)" ] && { echo vault-bundle; return; } ;;
+    esac
+    [ "$_v" = "$_dd" ] && [ ! -L "$_ch" ] && [ "$_rp" = "$(to 10 /usr/bin/readlink -f "$_ch" </dev/null 2>/dev/null)/gitguardian-shell-ca.pem" ] && { echo vault-dedupe; return; }
+    echo other
+}
+vsrc() { # where the zsh start-up files run GitGuardian's `vault init` (the source of the vault's exports), by file and line, never the line itself
+    _o=
+    for _f in "$GH/.zshenv" "$GH/.zprofile" "$GH/.zshrc" "$GH/.zlogin" /etc/zshenv /etc/zprofile /etc/zshrc /etc/zlogin; do
+        [ "$TEST" -eq 0 ] || case $_f in /etc/*) continue ;; esac
+        [ -r "$_f" ] || continue
+        for _n in $(grep -n -F 'vault init' "$_f" 2>/dev/null | cut -d: -f1 | head -n 5); do
+            case $_f in "$GH"/*) _o="$_o ~/${_f#"$GH"/}:$_n" ;; *) _o="$_o $_f:$_n" ;; esac
+        done
+    done
+    [ -n "$_o" ] && printf '%s' "${_o# }" | tr ' ' ',' | sed 's/,/, /g' || printf 'none found by grep for "vault init"'
+}
 ZENVX= # extra environment words for the next probe (the scrubbed-launcher probe sets them)
 ZS=$(printf '%s\n' "$ZS0" | sed "s/@@P@@/@@P${NONCE}@@/g") # every report line carries this run's random marker: a start-up file cannot print a ready-made clean report
 zprobe() { # LABEL [zsh options before -c]
@@ -350,7 +398,7 @@ zprobe() { # LABEL [zsh options before -c]
     [ "$zrc" -eq 0 ] || d "zsh $lab: the probe exited $zrc (never read as clean)"
     zl() { printf '%s\n' "$zout" | sed -n "s/^@@P${NONCE}@@$1//p"; }
     [ "$(printf '%s\n' "$zout" | grep -cx "@@P${NONCE}@@DONE")" = 1 ] || d "zsh $lab: the probe did not reach its last line exactly once"
-    for zk in HP= HC= HE= HA= HQ= WHENCEW= WHENCEP= HOMEV= XDGV= KVH= GITRC=; do
+    for zk in HP= HC= HE= HA= HQ= WHENCEW= WHENCEP= HOMEV= XDGV= CAS= CAV= PXOK= KVH= GITRC=; do
         [ "$(zl "$zk" | wc -l | tr -d ' ')" = 1 ] || d "zsh $lab: the probe reported ${zk%=} $(zl "$zk" | wc -l | tr -d ' ') times, not once (a start-up file may be faking its output)"
     done
     got=$(zl 'HP=' | head -n 1)
@@ -368,8 +416,17 @@ zprobe() { # LABEL [zsh options before -c]
     [ "$okp" -eq 1 ] || d "zsh $lab: git resolves to $(cap "$wp"), not one of the known git paths"
     [ "$(zl 'HOMEV=' | head -n 1)" = "$GH" ] || d "zsh $lab: the start-up files change HOME (value not shown)"
     [ "$(zl 'XDGV=' | head -n 1)" != set ] || d "zsh $lab: the start-up files set XDG_CONFIG_HOME (value not shown)"
+    cas=$(zl 'CAS=' | head -n 1); cav=$(zl 'CAV=' | head -n 1); pxok=$(zl 'PXOK=' | head -n 1)
+    if [ "$cas" = set ]; then # GIT_SSL_CAINFO alone may be the vault's own (security's ruling, 9 Dec 2026, runcove-0cn27.256.7); every other GIT_SSL_* / GIT_PROXY_* / GIT_CONFIG_* export stays a finding below
+        cc=$(cclass "$cav")
+        if [ "$cc" = other ]; then
+            d "zsh $lab: the start-up files export GIT_SSL_CAINFO (value not shown): class other; this is NOT the vault's bundle (it is not a file directly in the GitGuardian app support folder, nor the dedupe copy); a path is not proof of what a file holds; vault init source by grep: $(vsrc)"
+        elif [ "$pxok" != 1 ]; then
+            d "zsh $lab: the start-up files export GIT_SSL_CAINFO (value not shown): class $cc, but the HTTPS_PROXY check failed (it must be 127.0.0.1 or ::1 with user gitguardian; value not shown); a path is not proof of what a file holds; vault init source by grep: $(vsrc)"
+        fi
+    fi
     zl 'ENV ' | while read -r nm; do
-        case $nm in GIT_CONFIG_COUNT | GIT_CONFIG_KEY_[0-4] | GIT_CONFIG_VALUE_[0-4]) ;; *) if okname "$nm"; then d "zsh $lab: the start-up files export $nm (value not shown)"; else d "zsh $lab: the start-up files export a variable with an odd name"; fi ;; esac
+        case $nm in GIT_CONFIG_COUNT | GIT_CONFIG_KEY_[0-4] | GIT_CONFIG_VALUE_[0-4]) ;; GIT_SSL_CAINFO) [ "$cas" = set ] || d "zsh $lab: the start-up files export GIT_SSL_CAINFO but the probe did not see it set (value not shown)" ;; *) if okname "$nm"; then d "zsh $lab: the start-up files export $nm (value not shown)"; else d "zsh $lab: the start-up files export a variable with an odd name"; fi ;; esac
     done
     zl 'CMD ' | while read -r k; do
         case $(printf %s "$k" | tr 'A-Z' 'a-z') in core.hookspath | hook.ggscan.command | hook.ggscan.event | hook.ggscan.enabled | hook.pre-push.enabled) ;; *) d "zsh $lab: the start-up files set the git config key $(kshow "$k") (value not shown)" ;; esac
@@ -405,7 +462,8 @@ badalias() { # VALUE: can this alias value switch the hook off or skip it?
     case $(printf %s "$1" | tr 'A-Z' 'a-z') in *hookspath* | *hook.*) return 0 ;; esac
     # quotes and backslashes are dropped first ("--no-verify", --no-ver\ify and '-c' are the same words to git's alias splitter), and
     # --no-v is a prefix, since git accepts any unambiguous abbreviation of a long option (`push --no-veri` is `push --no-verify`)
-    for w in $(printf %s "$1" | tr -d '"'"'"'\\'); do case $w in -c* | --config-env* | --no-v* | -n*) return 0 ;; esac; done
+    # git's own splitter treats every isspace byte as a word break, but sh's word splitting breaks only at space, tab and newline: CR, FF and VT are made spaces first
+    for w in $(printf %s "$1" | tr -d '"'"'"'\\' | tr '\015\014\013\011' '    '); do case $w in -c* | --config-env* | --no-v* | -n*) return 0 ;; esac; done
     return 1
 }
 incfile() ( # FILE DEPTH GIT CHAIN TOP: read FILE (TOP=1: a file git itself reads, so only aliases and includes), then the files it names
@@ -441,13 +499,16 @@ ALEOF
     ks=$(printf '%s\n' "$o" | sort -u)
     while IFS= read -r k; do
         [ -n "$k" ] || continue
-        vs=$(gcfg "$gg" config --file "$f" --no-includes --get-all "$k"); rc=$?
-        [ "$rc" -eq 0 ] || { d "$gg: git could not read an include path of $(cap "$f") (exit $rc)"; continue; }
-        # a value holding a newline would be split into two paths by the line loop below and so escape the walk: read the same key with -z
-        # (one NUL per value) and compare the count with the lines seen; a difference is a finding and the key's values are not followed
-        nz=$(gcfg "$gg" config --file "$f" --no-includes --get-all -z "$k" | tr -cd '\000' | wc -c | tr -d ' ')
-        nlines=$(printf '%s\n' "$vs" | wc -l | tr -d ' ')
-        if [ "$nz" != "$nlines" ]; then d "$gg: an include path in $(cap "$f") holds a newline (or could not be counted): the walk cannot follow it"; continue; fi
+        # the values are read NUL-delimited (-z) and nothing else: a value holding a newline would be split into two paths by the line loop below
+        # (and a command substitution drops a trailing newline, so `inc.cfg<LF>` would be followed as `inc.cfg`), and one holding a carriage return is
+        # not a path this walk can name either. A key with either byte in any value is a finding and its values are not followed.
+        zf=$(mktemp "$STATE/incz.XXXXXX") || { d "$gg: cannot make a temp file to read the include paths of $(cap "$f")"; continue; }
+        gcfg "$gg" config --file "$f" --no-includes --get-all -z "$k" > "$zf"; rc=$?
+        if [ "$rc" -ne 0 ]; then d "$gg: git could not read an include path of $(cap "$f") (exit $rc)"; rm -f "$zf"; continue; fi
+        if [ "$(tr -d '\000' < "$zf" | tr -cd '\n\r' | wc -c | tr -d ' ')" != 0 ]; then
+            d "$gg: an include path in $(cap "$f") holds a newline or a carriage return: the walk cannot follow it"; rm -f "$zf"; continue
+        fi
+        vs=$(tr '\000' '\n' < "$zf"); rm -f "$zf"
         while IFS= read -r v; do
             case $v in
             '') continue ;;
@@ -574,7 +635,10 @@ if [ -s "$F" ]; then
     [ -f "$STATE/drift.since" ] || now > "$STATE/drift.since"
     echo "DRIFT: $(wc -l < "$F" | tr -d ' ') finding(s); marker $STATE/drift"; cat "$F"
     if [ "$sig" != "$(cat "$STATE/alerted-sig" 2>/dev/null)" ] || [ -f "$STATE/alert-failed" ]; then
-        post "The Mac's machine-wide git hooks no longer match their pin ($(wc -l < "$F" | tr -d ' ') finding(s)). First: $(head -n 1 "$F" | cut -c1-160). All of them: $STATE/drift on the Mac." && printf '%s\n' "$sig" > "$STATE/alerted-sig"
+        # the first finding is cut to 160 characters, except the GIT_SSL_CAINFO one (its class, whose it is and where it comes from are the message)
+        fst=$(head -n 1 "$F"); cai=$(grep -m 1 'export GIT_SSL_CAINFO' "$F" | cut -c1-520)
+        case $fst in *'export GIT_SSL_CAINFO'*) fst=$cai; cai= ;; *) fst=$(printf '%s' "$fst" | cut -c1-160) ;; esac
+        post "The Mac's machine-wide git hooks no longer match their pin ($(wc -l < "$F" | tr -d ' ') finding(s)). First: $fst.${cai:+ Also: $cai.} All of them: $STATE/drift on the Mac." && printf '%s\n' "$sig" > "$STATE/alerted-sig"
     fi
     exit 1
 fi

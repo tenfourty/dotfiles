@@ -456,4 +456,50 @@ alarm "alias with a backslash inside --no-verify" 'ali "zzbs = push --no-ver\\\\
 fresh; echo 'nohup sleep 45 &' > "$T/home/.zshrc"; t0=$(date +%s); rc=$(run); t1=$(date +%s)
 chk "$rc" 0 "a .zshrc that leaves a background child (nohup sleep 45 &): the check ends with a verdict (clean)"
 [ $((t1 - t0)) -lt 40 ]; chk $? 0 "... and does not wait for the child ($((t1 - t0)) s, the child sleeps 45)"
+# ---- round 8 (security's round-7 read, 9 Dec 2026)
+# 1. an include path holding a newline or a carriage return: only the NUL-delimited read is trusted, and a value with either byte is a finding
+inc_nl() { nl=$(printf '\nx'); nl=${nl%x}; printf '[user]\n\tname = x\n' > "$T/home/inc.cfg"; printf '[alias]\n\tzp = push --no-verify\n' > "$T/home/inc.cfg$nl"; printf '[include]\n\tpath = "inc.cfg\\n"\n' >> "$T/home/.gitconfig"; }
+alarm "round 8: include path inc.cfg<LF> next to a benign inc.cfg (the other file holds an alias with --no-verify)" 'inc_nl' 'include path in .*holds a newline or a carriage return'
+inc_cr() { cr=$(printf '\rx'); cr=${cr%x}; printf '[user]\n\tname = x\n' > "$T/home/inc.cfg"; printf '[alias]\n\tzp = push --no-verify\n' > "$T/home/inc.cfg$cr"; printf '[include]\n\tpath = "inc.cfg%s"\n' "$cr" >> "$T/home/.gitconfig"; }
+alarm "round 8: include path inc.cfg<CR> next to a benign inc.cfg" 'inc_cr' 'include path in .*holds a newline or a carriage return'
+# 2. an alias whose words are split by a carriage return (git's own splitter takes any isspace byte)
+ali_cr() { printf '[alias]\n\tzr = "push\r--no-verify"\n' >> "$T/home/.gitconfig"; }
+alarm "round 8: alias zr = push<CR>--no-verify" 'ali_cr' 'alias alias.…zr'
+ali_ff() { printf '[alias]\n\tzf = "push\f--no-verify"\n' >> "$T/home/.gitconfig"; }
+alarm "round 8: alias zf = push<FF>--no-verify" 'ali_ff' 'alias alias.…zf'
+# 5. launchd's GGSHIELD_TOOL_DIRS
+alarm "round 8: launchd sets GGSHIELD_TOOL_DIRS" 'LXN=GGSHIELD_TOOL_DIRS' 'launchd sets GGSHIELD_TOOL_DIRS'
+# 0 and 1. GIT_SSL_CAINFO: classified in the alert, allowed only for the vault's own bundle with the vault's own proxy
+AS_REL="Library/Application Support/com.gitguardian.desktop"
+GOODP='http://gitguardian:FAKE_PW_PROXY@127.0.0.1:12345'
+vsetup() { # CAINFO PROXY ("-" = HTTPS_PROXY unset) [EXTRA EXPORT]: the files the vault would make, and a .zshenv that exports the pair
+    mkdir -p "$T/home/$AS_REL" "$T/home/.cache"
+    printf 'CA\n' > "$T/home/$AS_REL/shell-ca-abc.pem"; printf 'CA\n' > "$T/home/.cache/gitguardian-shell-ca.pem"
+    _ex="export GIT_SSL_CAINFO='$1' $3"; [ "$2" = - ] || _ex="$_ex HTTPS_PROXY='$2'"
+    zshenv core.hooksPath "$T/root" "$_ex"
+}
+fresh; vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "$GOODP"; rc=$(run); chk "$rc" 0 "round 8 CAINFO: the vault's bundle with the vault's proxy: clean"; chk "$(posts)" 0 "round 8 CAINFO: vault path: no alert"
+fresh; vsetup "$T/home/.cache/gitguardian-shell-ca.pem" "$GOODP"; rc=$(run); chk "$rc" 0 "round 8 CAINFO: the dedupe copy with the vault's proxy: clean"
+fresh; vsetup "$T/home/$AS_REL/shell-ca-abc.pem" 'http://gitguardian:FAKE_PW_PROXY@[::1]:12345'; rc=$(run); chk "$rc" 0 "round 8 CAINFO: the vault's bundle with an ::1 proxy: clean"
+alarm "round 8 CAINFO: another path" 'printf "CA\n" > "$T/evilca-FAKE.pem"; vsetup "$T/evilca-FAKE.pem" "$GOODP"' 'export GIT_SSL_CAINFO (value not shown): class other'
+grep -q "NOT the vault's" "$T/out"; chk $? 0 "round 8 CAINFO: 'other' says it is NOT the vault's"; grep -q 'GIT_SSL_CAINFO' "$T/posts"; chk $? 0 "round 8 CAINFO: the alert itself names GIT_SSL_CAINFO"
+grep -q 'class other' "$T/posts"; chk $? 0 "round 8 CAINFO: the alert itself carries the class"
+nosecret evilca-FAKE; nosecret FAKE_PW_PROXY
+alarm "round 8 CAINFO: a symlink in the vault folder pointing out" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "$GOODP"; ln -s /etc/hosts "$T/home/$AS_REL/shell-ca-link.pem"; vsetup "$T/home/$AS_REL/shell-ca-link.pem" "$GOODP"' 'export GIT_SSL_CAINFO (value not shown): class other'
+alarm "round 8 CAINFO: a .. in the path" 'vsetup "$T/home/$AS_REL/../com.gitguardian.desktop/shell-ca-abc.pem" "$GOODP"' 'export GIT_SSL_CAINFO (value not shown): class other'
+alarm "round 8 CAINFO: the dedupe path as a symlink out" 'vsetup x "$GOODP"; rm "$T/home/.cache/gitguardian-shell-ca.pem"; ln -s /etc/hosts "$T/home/.cache/gitguardian-shell-ca.pem"; vsetup "$T/home/.cache/gitguardian-shell-ca.pem" "$GOODP"' 'class other'
+alarm "round 8 CAINFO: the vault path but a non-loopback proxy" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "http://gitguardian:FAKE_PW_PROXY@10.0.0.9:12345"' 'export GIT_SSL_CAINFO (value not shown): class vault-bundle'
+grep -q 'HTTPS_PROXY check failed' "$T/out"; chk $? 0 "round 8 CAINFO: non-loopback proxy: the finding names the failed proxy check"; nosecret FAKE_PW_PROXY
+alarm "round 8 CAINFO: the vault path but the wrong proxy user" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "http://someone:FAKE_PW_PROXY@127.0.0.1:12345"' 'export GIT_SSL_CAINFO (value not shown): class vault-bundle'
+nosecret FAKE_PW_PROXY
+alarm "round 8 CAINFO: the vault path but no proxy" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" -' 'export GIT_SSL_CAINFO (value not shown): class vault-bundle'
+alarm "round 8 CAINFO: the vault path, a loopback lookalike host" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "http://gitguardian:FAKE_PW_PROXY@127.0.0.1.evil.example:12345"' 'class vault-bundle'
+alarm "round 8 CAINFO: the vault path, two @ in the proxy authority" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "http://gitguardian:x@evil.example@127.0.0.1:12345"' 'class vault-bundle'
+alarm "round 8 CAINFO: GIT_SSL_NO_VERIFY beside an allowed CAINFO" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "$GOODP" "GIT_SSL_NO_VERIFY=1"' 'start-up files export GIT_SSL_NO_VERIFY'
+alarm "round 8 CAINFO: GIT_SSL_CAPATH beside an allowed CAINFO" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "$GOODP" "GIT_SSL_CAPATH=/tmp"' 'start-up files export GIT_SSL_CAPATH'
+alarm "round 8 CAINFO: GIT_PROXY_COMMAND beside an allowed CAINFO" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "$GOODP" "GIT_PROXY_COMMAND=/bin/true"' 'start-up files export GIT_PROXY_COMMAND'
+alarm "round 8 CAINFO: http.sslVerify forced through GIT_CONFIG_COUNT beside an allowed CAINFO" 'vsetup "$T/home/$AS_REL/shell-ca-abc.pem" "$GOODP"; printf "export GIT_CONFIG_COUNT=6 GIT_CONFIG_KEY_5=http.sslVerify GIT_CONFIG_VALUE_5=false\n" >> "$T/home/.zshenv"' 'the start-up files set the git config key http.…sslverify'
+# the alert says where the export comes from (grep at alert time), by file and line, never the line itself
+alarm "round 8 CAINFO: the vault-init source is named" 'printf "# a\neval \"\$(true vault init)\"\n" > "$T/home/.zprofile"; printf "echo hi\n" > "$T/home/.zshrc"; vsetup "$T/evilca-FAKE.pem" "$GOODP"' 'class other'
+grep -q '~/.zprofile:2' "$T/posts"; chk $? 0 "round 8 CAINFO: the alert names ~/.zprofile:2 as the vault-init source"
 echo "== $ok PASS, $bad FAIL"; [ "$bad" -eq 0 ]
