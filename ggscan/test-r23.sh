@@ -1,12 +1,12 @@
 #!/bin/bash
-# test-r22.sh -- round 22 rows: the scan covers only the commits a push sends when the remote's tip for the pushed ref is not fetched (9 Dec 2026).
-#   bash test-r22.sh r22 [WORKDIR]   this tree: every row PASS.  Run it against an older scan to see the [red-on-old] rows FAIL.
+# test-r23.sh -- round 23 rows: the scan covers only the commits a push sends when the remote's tip for the pushed ref is not fetched (9 Dec 2026).
+#   bash test-r23.sh r23 [WORKDIR]   this tree: every row PASS.  Run it against an older scan to see the [red-on-old] rows FAIL.
 # The scan excludes the remote's tips by sha, and only those present locally. A tip that is not fetched excludes nothing, so the commits
 # the remote already holds were scanned as if pushed. The scan now refuses a push whose remote sha for a pushed ref is not here, and says to fetch.
 # Runs the hook folder's ggshield-prepush-scan (a test copy) with a stub ggshield that finds FAKESECRET. No sudo, no install; WORKDIR must be empty.
-V=${1:?r22}
+V=${1:?r23}
 SRC=$(cd "$(dirname "$0")" && pwd -P)
-W=${2:-/private/tmp/qd-scratch/prepush-r22/run/t-$V}
+W=${2:-/private/tmp/qd-scratch/prepush-r23/run/t-$V}
 [ "$(id -u)" -ne 0 ] || { echo "run as the user, not root" >&2; exit 2; }
 mkdir -p "$W" && [ -z "$(ls -A "$W")" ] || { echo "WORKDIR $W must be empty" >&2; exit 2; }
 TREE=$SRC
