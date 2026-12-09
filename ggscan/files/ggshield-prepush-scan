@@ -343,7 +343,7 @@ while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
     # The remote's tip for this ref is excluded by sha, and only a commit present here can be. A tip that is not fetched excludes nothing, so the
     # commits the remote already holds (the tip's ancestors) would be scanned and counted as if this push sent them. The local remote-tracking
     # refs are not a safe stand-in (they go stale, see above), so the push is refused until the tip is fetched: never a scan of more than is sent.
-    if ! _ggshield_is_zero "$_r_sha" && ! GIT_NO_REPLACE_OBJECTS=1 git cat-file -e "$_r_sha^{commit}" </dev/null 2>/dev/null; then
+    if ! _ggshield_is_zero "$_r_sha" && ! GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 git cat-file -e "$_r_sha^{commit}" </dev/null 2>/dev/null; then
         echo "ggshield: the remote's current $_r_ref ($_r_sha) is not in this repository, so the commits this push sends cannot be told from those the remote already has; the push is refused. Fetch it first (git fetch <remote> $_r_ref), then push again" >&2
         _ggshield_status=1
         continue
