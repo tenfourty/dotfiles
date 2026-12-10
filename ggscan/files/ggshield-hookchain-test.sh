@@ -5,6 +5,9 @@
 # a finding. Exits 1 if any check fails. Poka-yoke: case 1 fails if a hook name in `git help hooks` has no wrapper here.
 HK=${1:-$(cd "$(dirname "$0")" && pwd -P)}
 HK=$(cd "$HK" && pwd -P) || exit 2
+# round 26: the rows set their own GIT_CONFIG_COUNT/KEY_0/VALUE_0, so the caller's forced entries (an ordinary shell here exports KEY_1..4) must not leak in
+for _v in $(env | grep -oE '^GIT_CONFIG_(COUNT|PARAMETERS|KEY_[0-9]+|VALUE_[0-9]+)='); do unset "${_v%=}"; done
+unset _v
 ROOT=/tmp/qd-scratch/hookspath/run-$$-$(date +%H%M%S)
 mkdir -p "$ROOT/bin" || exit 2
 FAILS=0

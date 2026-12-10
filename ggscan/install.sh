@@ -60,7 +60,7 @@ l ggshield-hookchain commit-msg
 f e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 - empty.yaml
 l ggshield-hookchain fsmonitor-watchman
 f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-hookchain
-f 5236a5a7556e3f5176820312cc9d75118ca747e7dc9e34ce8647a738d2433733 x ggshield-hookchain-test.sh
+f 59782147b59c084addb474ac6940c9bd96c3538d33c6399d56c86c69bd68a846 x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
 f 0c9079454a0876b1938cc9b30b5b5425e0018dd4e011aa9923e839d1ecca93f8 x ggshield-hooks-drift.sh
 f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
