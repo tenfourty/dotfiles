@@ -85,6 +85,33 @@
 # before anything else runs, `cat` below included. Nothing the pusher exports changes it; the tool folders found below are put in front of it.
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 unset GIT_EXEC_PATH
+# Round 25 (10 Dec 2026): ggshield's stored key is a GitGuardian vault reference, and the vault's local HTTPS proxy fills in the value, so a ggshield
+# started without that proxy sends the bare reference and fails ("Invalid GitGuardian API key"). _ggshield_vault_proxy therefore lets ONE proxy value
+# through, as HTTPS_PROXY only: the vault's local form, exactly `http://gitguardian:TOKEN@127.0.0.1:PORT` (optional single trailing `/`; TOKEN one or
+# more characters without @ / : or whitespace; PORT 1 to 5 digits), taken from HTTPS_PROXY, else https_proxy when HTTPS_PROXY is unset. Any other
+# value (another host or user, localhost, ::1, a path, a query, a second @, a second proxy) passes nothing, as before round 25. No CA variable
+# (REQUESTS_CA_BUNDLE, SSL_CERT_FILE, CURL_CA_BUNDLE), no NO_PROXY, ALL_PROXY or HTTP_PROXY is ever passed: TLS is still checked against the system
+# store, so a fake local proxy cannot answer "clean" without a certificate the system trusts. The value carries a token: it is never printed.
+# Prints the value and returns 0 when it is the vault's form, prints nothing and returns 1 otherwise. It is read ONCE, here, before the loop below
+# unsets every proxy variable of this process (git's own remote listing must not use it); _ggshield_clean hands the saved copy to the children.
+_ggshield_vault_proxy() {
+    if [ "${HTTPS_PROXY+x}" = x ]; then _vp=$HTTPS_PROXY; elif [ "${https_proxy+x}" = x ]; then _vp=$https_proxy; else return 1; fi
+    _vp_nl='
+'
+    _vp_t=$(printf '\t')
+    case $_vp in http://gitguardian:*@127.0.0.1:*) ;; *) return 1 ;; esac
+    _vp_r=${_vp#http://gitguardian:}
+    _vp_r=${_vp_r%/}
+    _vp_tok=${_vp_r%%@*}
+    _vp_port=${_vp_r#*@127.0.0.1:}
+    [ "$_vp_port" != "$_vp_r" ] && [ -n "$_vp_tok" ] || return 1
+    case $_vp_tok in *[/:@]* | *" "* | *"$_vp_t"* | *"$_vp_nl"*) return 1 ;; esac
+    [ "$_vp_tok@127.0.0.1:$_vp_port" = "$_vp_r" ] || return 1
+    case $_vp_port in '' | *[!0-9]*) return 1 ;; esac
+    [ "${#_vp_port}" -le 5 ] || return 1
+    printf '%s' "$_vp"
+}
+_ggshield_vp=$(_ggshield_vault_proxy) || _ggshield_vp=
 # Round 5, F1: the remote listing below is asked over the transport the machine's own config names, not the one the caller's environment names. These
 # variables choose the ssh program, a proxy, the TLS trust or the protocols git may use, so they are dropped from this process (and so from everything it
 # starts); ggshield itself starts under the allowlist further down. The names with `_proxy` in them are curl's (any case).
@@ -133,7 +160,7 @@ fi
 PATH=${_ggshield_gg%/*}:${_ggshield_py%/*}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 
 # Round 4 (B2): the judge and the oversize helper (and so ggshield, which they start) run under an allowlisted environment, `env -i` plus the names
-# below, so the caller's PYTHONPATH, PYTHONHOME, HTTPS_PROXY, REQUESTS_CA_BUNDLE, SSL_CERT_FILE and the like reach neither the helpers nor ggshield. What is
+# below (round 25: plus the vault's own local HTTPS_PROXY form, see _ggshield_vault_proxy), so the caller's PYTHONPATH, PYTHONHOME, HTTPS_PROXY, REQUESTS_CA_BUNDLE, SSL_CERT_FILE and the like reach neither the helpers nor ggshield. What is
 # passed: HOME (ggshield's login), a fixed PATH (the two tool folders, then the system folders), LANG, the
 # git pins set by _ggshield_pin_git_env, GIT_DIR and the like (the repository the push reads), and the two GITGUARDIAN_ names the scan sets itself.
 # _ggshield_test_env is empty in the installed file: the suites' rendered test copy names the few extra variables their stubs read (render-test-scan.sh).
@@ -147,6 +174,7 @@ _ggshield_clean() { # CMD ARG...: runs CMD in the allowlisted environment
         eval "_s=\${$_n+x}"
         if [ -n "$_s" ]; then eval "_v=\$$_n"; set -- "$_n=$_v" "$@"; fi
     done
+    [ -z "$_ggshield_vp" ] || set -- "HTTPS_PROXY=$_ggshield_vp" "$@"
     /usr/bin/env -i HOME="${HOME:-/nonexistent}" PATH="$_ggshield_cpath" LANG=en_US.UTF-8 PYTHONNOUSERSITE=1 "$@"
 }
 
