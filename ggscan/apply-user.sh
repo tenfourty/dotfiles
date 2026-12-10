@@ -21,6 +21,11 @@
 # receive-pack it starts, which then reads the file's event with no command and aborts ("hook.ggscan.command must be configured or
 # hook.ggscan.event must be removed"), so a push to a file:// or path remote failed after the scan had passed. The event is still forced
 # in the environment (KEY_2), which is where it is needed; the drift check already accepts a ~/.gitconfig without it (round 9).
+# Round 29 (10 Dec 2026, security's blocker on round 27): a Homebrew git with NO forced environment (bash, cron, env -i, an app started before the
+# launchd agent) read neither key from its own system config and so ran no config hook at all: a push with 0 scans, rc 0 (git 2.56 and later used to refuse).
+# Each --system-gits system config now gets `[include] path = /etc/gitconfig` (--etc-gitconfig FILE replaces that path, TEST ONLY). /etc/gitconfig is
+# root-owned and holds BOTH keys (install.sh step 6b), so that git reads event and command with no env, no user-owned file names the command, and the
+# receive-pack a local-transport push starts sees both keys (round 27's abort stays fixed). Idempotent (added once); undo-user.sh removes it.
 # Round 10 (security's ruling A): --system-gits lists fixed-path gits (install.sh passes "/opt/homebrew/bin/git /usr/local/bin/git");
 # for each one that exists, hook.ggscan.event and hook.ggscan.command are both removed AS THE USER from that git's own system config
 # (git config --system; Homebrew git reads /opt/homebrew/etc/gitconfig, never /etc/gitconfig, and the user owns it; round 27: the event too).
@@ -42,6 +47,7 @@ LAUNCHCTL=1
 RENDER=
 SYSGITS=
 GENV=
+ETCGC=/etc/gitconfig
 while [ $# -gt 0 ]; do
     case $1 in
     --prefix) PREFIX=$2; shift 2 ;;
@@ -50,12 +56,14 @@ while [ $# -gt 0 ]; do
     --render) RENDER=$2; LAUNCHCTL=0; shift 2 ;;
     --system-gits) SYSGITS=$2; shift 2 ;;
     --git-env) GENV="$GENV $2"; shift 2 ;;
+    --etc-gitconfig) ETCGC=$2; shift 2 ;;
     *) echo "apply-user.sh: unknown argument $1" >&2; exit 2 ;;
     esac
 done
 [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || { echo "apply-user.sh: no home directory ($HOME_DIR)" >&2; exit 2; }
 case $PREFIX in /*) ;; *) echo "apply-user.sh: --prefix must be absolute" >&2; exit 2 ;; esac
 case $PREFIX in *[!A-Za-z0-9._/-]*) echo "apply-user.sh: --prefix may hold only letters, digits and . _ / -" >&2; exit 2 ;; esac
+case $ETCGC in /*) ;; *) echo "apply-user.sh: --etc-gitconfig must be absolute" >&2; exit 2 ;; esac
 OLD="$HOME_DIR/Library/Application Support/ggshield/git-hooks"
 PLIST_NAME=dev.runcove.git-hookspath.plist
 
@@ -213,11 +221,23 @@ for g in $SYSGITS; do
         if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then sgok=0; echo "apply-user.sh: WARNING: could not remove $hk from the system config of $g (git config exit $rc)" >&2; fi
     done
     [ "$sgok" -eq 0 ] || echo "apply-user.sh: hook.ggscan.event and hook.ggscan.command removed from the system config of $g"
-    # no HOME, no forced environment: any file origin left is a copy (only the origin column is printed, never the value)
+    # round 29: the include of the root-owned /etc/gitconfig, added once (--get-all with --system does not follow includes; a fixed-string match on the whole value)
+    if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --fixed-value --get include.path "$ETCGC" >/dev/null 2>&1; then
+        echo "apply-user.sh: the system config of $g already includes $ETCGC"
+    elif env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --add include.path "$ETCGC"; then
+        echo "apply-user.sh: the system config of $g now includes $ETCGC (it holds the event and the command, root-owned)"
+    else
+        echo "apply-user.sh: WARNING: could not add the include of $ETCGC to the system config of $g: without the forced environment that git then runs no config hook" >&2
+    fi
+    # no HOME, no forced environment: a file origin other than the root-owned $ETCGC is a user-owned copy (only the origin column is printed, never the value);
+    # round 29: $ETCGC itself must give each key exactly once (that is how this git scans with no env)
     for hk in hook.ggscan.command hook.ggscan.event; do
-        left=$(env -i PATH=/usr/bin:/bin HOME=/nonexistent $GENV "$g" config --show-origin --get-all "$hk" 2>/dev/null | awk -F'\t' '{print $1}' | sort -u | tr '\n' ' ')
-        if [ -z "$left" ]; then echo "apply-user.sh: $g: no config file holds $hk"
-        else echo "apply-user.sh: WARNING: $g still reads $hk from: $left(a root-owned /etc/gitconfig copy is not the user's to remove)" >&2; fi
+        all=$(env -i PATH=/usr/bin:/bin HOME=/nonexistent $GENV "$g" config --show-origin --get-all "$hk" 2>/dev/null | awk -F'\t' '{print $1}' | sort | uniq -c)
+        left=$(printf '%s\n' "$all" | awk -v e="file:$ETCGC" '$2 != "" && $2 != e {printf "%s ", $2}')
+        inetc=$(printf '%s\n' "$all" | awk -v e="file:$ETCGC" '$2 == e {print $1}')
+        if [ -n "$left" ]; then echo "apply-user.sh: WARNING: $g still reads $hk from: $left(a user-owned copy; only $ETCGC may hold it)" >&2
+        elif [ "${inetc:-0}" = 1 ]; then echo "apply-user.sh: $g: with no environment, $hk comes from $ETCGC only (root-owned), once"
+        else echo "apply-user.sh: WARNING: $g reads $hk ${inetc:-0} times from $ETCGC, not once: with no forced environment it runs no config hook (is install.sh's block in $ETCGC?)" >&2; fi
     done
     # with the forced entries: each of the four hook keys has one value from "command line:" (the command: only that one value at all)
     for hk in hook.ggscan.command hook.ggscan.event hook.ggscan.enabled hook.pre-push.enabled; do

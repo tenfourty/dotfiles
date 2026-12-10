@@ -11,6 +11,8 @@
 # Round 27 (10 Dec 2026): apply-user.sh no longer leaves hook.ggscan.event in those files, so --command-only puts the EVENT back with the command:
 # a file never holds one without the other (the event alone aborts a push to a file:// or path remote, runcove-0cn27.256.8).
 # Round 10: --system-gits removes hook.ggscan from each listed git's own system config (see apply-user.sh); default none.
+# Round 29 (10 Dec 2026): apply-user.sh adds `[include] path = /etc/gitconfig` to each of those system configs; the full undo and --command-only remove it
+# (--etc-gitconfig FILE names another path, TEST ONLY; --command-only writes the keys into the file itself, so the include would only repeat them).
 # Round 11: that removal is checked (exit 1 when the section is still there, or a missing git's system file still holds it).
 set -u
 PREFIX=/usr/local/libexec/ggshield-git-hooks
@@ -19,6 +21,7 @@ LAUNCHCTL=1
 CMDONLY=0
 SYSGITS=
 GENV=
+ETCGC=/etc/gitconfig
 while [ $# -gt 0 ]; do
     case $1 in
     --prefix) PREFIX=$2; shift 2 ;;
@@ -27,10 +30,15 @@ while [ $# -gt 0 ]; do
     --command-only) CMDONLY=1; shift ;;
     --system-gits) SYSGITS=$2; shift 2 ;;
     --git-env) GENV="$GENV $2"; shift 2 ;;
+    --etc-gitconfig) ETCGC=$2; shift 2 ;;
     *) echo "undo-user.sh: unknown argument $1" >&2; exit 2 ;;
     esac
 done
 [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || { echo "undo-user.sh: no home directory" >&2; exit 2; }
+rm_include() { # GIT: remove the include of $ETCGC from that git's own system config (rc 5 = not there); a failure only warns
+    env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$1" config --system --fixed-value --unset-all include.path "$ETCGC" 2>/dev/null; _rc=$?
+    if [ "$_rc" -ne 0 ] && [ "$_rc" -ne 5 ]; then echo "undo-user.sh: WARNING: could not remove the include of $ETCGC from the system config of $1 (git config exit $_rc): $1 config --system --fixed-value --unset-all include.path $ETCGC" >&2; fi
+}
 OLD="$HOME_DIR/Library/Application Support/ggshield/git-hooks"
 ZSHENV=$HOME_DIR/.zshenv; PLIST=$HOME_DIR/Library/LaunchAgents/dev.runcove.git-hookspath.plist; GITCONF=$HOME_DIR/.gitconfig
 
@@ -63,14 +71,16 @@ PYEOF
 if [ "$CMDONLY" -eq 1 ]; then
     CFAIL=0
     git config --file "$GITCONF" --replace-all hook.ggscan.event pre-push || exit 1
-    git config --file "$GITCONF" --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan" || exit 1
+    git config --file "$GITCONF" --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan" || {
+        echo "undo-user.sh: could not write hook.ggscan.command to $GITCONF; hook.ggscan.event is already written there and stays (an event alone aborts a push to a file:// or path remote): remove it with: git config --file $GITCONF --unset-all hook.ggscan.event, or run this again" >&2; exit 1; }
     for g in $SYSGITS; do
         [ -x "$g" ] || continue
+        rm_include "$g"
         if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.event pre-push &&
            env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan"; then
             echo "undo-user.sh: hook.ggscan.command and hook.ggscan.event put back in the system config of $g"
         else
-            echo "undo-user.sh: could not put hook.ggscan.command back in the system config of $g" >&2; CFAIL=1
+            echo "undo-user.sh: could not put hook.ggscan.command back in the system config of $g (hook.ggscan.event may already be written there, alone: remove it with $g config --system --unset-all hook.ggscan.event, or run this again)" >&2; CFAIL=1
         fi
     done
     if [ "$LAUNCHCTL" -eq 1 ]; then
@@ -101,6 +111,7 @@ SYSFAIL=0
 for g in $SYSGITS; do
     if [ -x "$g" ]; then
         env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --remove-section hook.ggscan 2>/dev/null
+        rm_include "$g"
         gerr=$(LC_ALL=C env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --get hook.ggscan.event 2>&1 >/dev/null); rc=$?   # round 3 (5 Dec 2026): the event is what the system file holds since round 8 (the command is forced by env), so it is the line that proves the section is gone
         case $gerr in *"unable to access"*) rc=99 ;; esac   # round 12: git says rc 1 for a file it cannot open; round 13: LC_ALL=C keeps that text English
         if [ "$rc" -eq 1 ]; then

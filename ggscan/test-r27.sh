@@ -59,12 +59,16 @@ OLDHOME=${INPUTS:-${TMPDIR:-/tmp}/ggscan-inputs-r6}
 mkhome() { H=$W/$1; mkdir -p "$H/Library/LaunchAgents" "$H/Library/Application Support/ggshield"
     cp -p "$OLDHOME/zshenv.orig" "$H/.zshenv"; sed "s|$OLDHOME/fakehome|$H|g" "$OLDHOME/plist.orig" > "$H/Library/LaunchAgents/dev.runcove.git-hookspath.plist"; cp -p "$OLDHOME/gitconfig.orig" "$H/.gitconfig"
     SG=$W/sysgc-$1; printf '[credential]\n\thelper = osxkeychain\n' > "$SG"; }
-apply() { sh "$TREE/apply-user.sh" --prefix "$HD" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" > "$W/$1.log" 2>&1 </dev/null; }
+# round 29: ETCSC stands in for the root-owned /etc/gitconfig (install.sh's block: event and command); apply-user.sh adds an include of it to the system file. Only a tree whose apply-user.sh knows
+# --etc-gitconfig gets the option, so the round-29 rows run against an older tree and are red there.
+ETCSC=$W/etc-gitconfig; printf '# BEGIN ggshield-prepush\n[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n# END ggshield-prepush\n' "$HD" > "$ETCSC"
+ETCOPT=; ! grep -q -- '--etc-gitconfig' "$TREE/apply-user.sh" || ETCOPT="--etc-gitconfig $ETCSC"
+apply() { sh "$TREE/apply-user.sh" --prefix "$HD" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" $ETCOPT > "$W/$1.log" 2>&1 </dev/null; }
 
 # ---- G1 / G3: a fresh home
 mkhome g1; apply g1; RC=$?
 row G1-TOGETHER green-both "apply-user.sh (rc $RC): ~/.gitconfig and the system file hold the event and the command together, or neither" bash -c 'together() { local e=1 c=1; git config --file "$1" --get-all hook.ggscan.event >/dev/null 2>&1 && e=0; git config --file "$1" --get-all hook.ggscan.command >/dev/null 2>&1 && c=0; [ "$e" -eq "$c" ]; }; [ "$3" -eq 0 ] && together "$1" && together "$2"' _ "$H/.gitconfig" "$SG" "$RC"
-row G1-NEITHER red-on-old "the install writes neither key to either file (a user-owned file must not name the command)" bash -c '! git config --file "$1" --get-regexp "^hook[.]ggscan[.]" >/dev/null 2>&1 && ! git config --file "$2" --get-regexp "^hook[.]ggscan[.]" >/dev/null 2>&1' _ "$H/.gitconfig" "$SG"
+row G1-NEITHER red-on-old "the install writes neither key to either file (a user-owned file must not name the command; the system file's include of /etc/gitconfig is not a key)" bash -c '! git config --file "$1" --get-regexp "^hook[.]ggscan[.]" >/dev/null 2>&1 && ! git config --file "$2" --get-regexp "^hook[.]ggscan[.]" >/dev/null 2>&1' _ "$H/.gitconfig" "$SG"
 row G3-KEPT green-both "core.hooksPath in ~/.gitconfig names the folder and the system file keeps its credential helper" bash -c '[ "$(git config --file "$1" core.hooksPath)" = "$3" ] && [ "$(git config --file "$2" credential.helper)" = osxkeychain ]' _ "$H/.gitconfig" "$SG" "$HD"
 
 # ---- G2: an earlier install left the event in both files (the state of this Mac on 10 Dec 2026)
@@ -90,16 +94,35 @@ clean_ok() { [ "$RC" -eq 0 ] && [ "$SCANS" -eq 1 ] && ! abort "$1"; }
 newcommit; push G4 "file://$URL";                    row G4-FILE-CLEARED red-on-old "clean push to a file:// remote from a cleared environment: rc $RC, $SCANS scan(s), $(abort G4 && echo 'the must-be-configured abort' || echo 'no abort')" clean_ok G4
 newcommit; push G5 "$URL";                           row G5-PATH-CLEARED red-on-old "clean push to a plain path remote from a cleared environment: rc $RC, $SCANS scan(s), $(abort G5 && echo 'the must-be-configured abort' || echo 'no abort')" clean_ok G5
 newcommit; push G6 "file://$URL" "${FORCED[@]}";     row G6-FILE-FORCED red-on-old "clean push to a file:// remote with the forced GIT_CONFIG_* environment: rc $RC, $SCANS scan(s), $(abort G6 && echo 'the must-be-configured abort' || echo 'no abort')" clean_ok G6
+newcommit; push G6b "$URL" "${FORCED[@]}";           row G6B-PATH-FORCED green-both "clean push to a plain path remote with the forced GIT_CONFIG_* environment: rc $RC, $SCANS scan(s), $(abort G6b && echo 'the must-be-configured abort' || echo 'no abort')" clean_ok G6b
 refused() { [ "$RC" -ne 0 ] && [ "$SCANS" -ge 1 ] && ! abort "$1" && grep -q 'the push is refused' "$W/logs/$1.out"; }
 newcommit secret; push G7 "file://$URL";             row G7-SECRET-CLEARED red-on-old "a commit adding a secret is refused with the scan's message (rc $RC, $SCANS scan(s)), not the abort" refused G7
 newcommit secret; push G7b "file://$URL" "${FORCED[@]}"; row G7B-SECRET-FORCED green-both "the same with the forced environment (rc $RC, $SCANS scan(s))" refused G7b
+
+
+# ---- R: round 29 (security's blocker): Homebrew git with HOME present, NO forced environment, and a repo with its OWN core.hooksPath (husky, lefthook): the hook chain's pre-push
+# does not run there, so the config hook (event + command from the root-owned /etc/gitconfig through the system file's include) is the only scan. Stub ggshield; the planted secret is the stub's marker.
+HK=$W/hk; HURL=$W/hk.git
+g init -q -b main --bare "$HURL" && g init -q -b main "$HK" && g -C "$HK" config user.email t@t && g -C "$HK" config user.name t && g -C "$HK" config commit.gpgsign false \
+    && g -C "$HK" remote add origin "$HURL" && mkdir "$HK/.husky" && printf '#!/bin/sh\necho husky >> "$HUSKYLOG"\nexit 0\n' > "$HK/.husky/pre-push" && chmod 755 "$HK/.husky/pre-push" \
+    && g -C "$HK" config core.hooksPath .husky && echo base > "$HK/a.txt" && g -C "$HK" add -A && g -C "$HK" commit -q -m base && g -C "$HK" push -q origin main || { echo "R fixture failed" >&2; exit 2; }
+rn=0
+hpush() { local r=$1 kind=$2; shift 2; rn=$((rn+1)); : > "$W/logs/$r.scan"; : > "$W/logs/$r.husky"; g -C "$HK" reset -q --hard origin/main   # a refused commit from the row before stays out of this range
+    if [ "$kind" = secret ]; then echo "PLANTED-SECRET-MARKER r$rn" > "$HK/r$rn.txt"; else echo "r$rn" > "$HK/r$rn.txt"; fi
+    g -C "$HK" add -A && g -C "$HK" commit -q -m "r$rn"
+    ( cd "$HK" && env -i PATH="$STUB:$GITPATH" HOME="$H" TMPDIR="$W/tmp" SCANLOG="$W/logs/$r.scan" HUSKYLOG="$W/logs/$r.husky" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_SYSTEM="$SG" "$@" "$BREW" push origin main ) > "$W/logs/$r.out" 2>&1 </dev/null
+    RC=$?; SCANS=$(grep -c '^scan$' "$W/logs/$r.scan"); }
+mkhome r1; apply r1; ARC=$?
+hpush R1 clean;  row R1-HUSKY-CLEAN red-on-old "repo-local core.hooksPath, HOME present, no forced env, Homebrew git: a clean push runs ONE scan and goes out (rc $RC, $SCANS scan(s); apply rc $ARC)" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ] && [ "$3" -eq 0 ]' _ "$RC" "$SCANS" "$ARC"
+hpush R2 secret; row R2-HUSKY-SECRET red-on-old "the same with a planted secret: refused (rc $RC, $SCANS scan(s)), not pushed silently" bash -c '[ "$1" -ne 0 ] && [ "$2" -ge 1 ]' _ "$RC" "$SCANS"
+hpush R3 clean "${FORCED[@]}"; row R3-HUSKY-FORCED green-both "the same repo with the forced environment as well: a clean push goes out (rc $RC, $SCANS scan(s))" bash -c '[ "$1" -eq 0 ] && [ "$2" -ge 1 ]' _ "$RC" "$SCANS"
 
 # ---- G8: --command-only puts the pair back together (from the state the install leaves: neither key in either file)
 mkhome g8; sh "$TREE/undo-user.sh" --prefix "$HD" --home "$H" --no-launchctl --command-only --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" > "$W/g8u.log" 2>&1 </dev/null; RC=$?
 row G8-COMMAND-ONLY red-on-old "undo-user.sh --command-only (rc $RC) leaves ~/.gitconfig and the system file with the event AND the command" bash -c '[ "$3" -eq 0 ] && for f in "$1" "$2"; do git config --file "$f" --get-all hook.ggscan.event >/dev/null 2>&1 && git config --file "$f" --get-all hook.ggscan.command >/dev/null 2>&1 || exit 1; done' _ "$H/.gitconfig" "$SG" "$RC"
 
 # ---- G9: the dotfiles template (chezmoi renders ~/.gitconfig from it)
-row G9-TEMPLATE red-on-old "dot_gitconfig.tmpl writes no hook.ggscan event (it never held the command)" bash -c '! grep -A1 "^\[hook \"ggscan\"\]" "$1" | grep -q "event"' _ "$TREE/../dot_gitconfig.tmpl"
+row G9-TEMPLATE red-on-old "dot_gitconfig.tmpl writes no hook.ggscan event anywhere in the section (it never held the command)" bash -c '! awk "/^\\[hook \\\"ggscan\\\"\\]/ {s=1; next} /^\\[/ {s=0} s && /^[[:space:]]*(event|command)[[:space:]]*=/ {f=1} END {exit !f}" "$1"' _ "$TREE/../dot_gitconfig.tmpl"
 
 # ---- S: a many-ref remote scans normally; unwritable stderr/stdout never turn a scan into a pass
 # a remote with 61 distinct tips (main plus r1..r60), then one new commit on a new branch: the scan's range is the tip and 61 ^<sha>

@@ -32,9 +32,9 @@ copytree() { # NAME -> $A : a fresh user-writable copy of the tree (what Jeremy'
     A=$W/$1; mkdir -p "$A"; cp -Rp "$TREE/files" "$TREE/install.sh" "$TREE/apply-user.sh" "$TREE/uninstall.sh" "$TREE/undo-user.sh" "$TREE/r6" "$A/"
     for f in bootstrap.txt make-command.sh attacker.py; do [ -f "$TREE/$f" ] && cp -p "$TREE/$f" "$A/"; done
 }
-# round 28: every scratch install runs under `timeout -k 10 $ITO` (seconds; a full install takes about 135 s), so a stuck one is killed and its row FAILS (rc 124) instead of hanging the suite
+# round 28: every scratch install runs under `timeout -k 10 $ITO` (seconds; a full install takes about 135 s), so a stuck one is killed and its row FAILS (rc 124, or 137 when -k's SIGKILL ends it) instead of hanging the suite
 ITO=${ITO:-400}
-tmo() { [ "$1" -ne 124 ] || echo "     install TIMED OUT after ${ITO}s and was killed (rc 124): its row fails"; return 0; }
+tmo() { case $1 in 124 | 137) echo "     install TIMED OUT after ${ITO}s and was killed (rc $1; 124 = timeout's own, 137 = SIGKILL after -k): its row fails" ;; esac; return 0; }
 ONLY=${ONLY:-}   # e.g. ONLY="2c 2d" runs just those sections (each install takes about a minute)
 want() { if [ -z "$ONLY" ] || case " $ONLY " in *" $1 "*) true ;; *) false ;; esac; then echo "== row $1 start ($(date +%H:%M:%S))"; return 0; fi; return 1; }
 sha() { shasum -a 256 < "$1" | cut -d' ' -f1; }

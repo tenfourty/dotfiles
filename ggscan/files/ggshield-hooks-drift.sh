@@ -127,12 +127,13 @@ if [ "$TEST" -eq 1 ]; then
     ROOT=${GGDRIFT_ROOT:?}; MANIFEST=${GGDRIFT_MANIFEST:-$HERE/pinned-manifest}; STATE=${GGDRIFT_STATE:?}
     QD=${GGDRIFT_QD:?}; PLIST=${GGDRIFT_PLIST:?}; GH=${GGDRIFT_HOME:?}; TO=${GGDRIFT_TIMEOUT:-/usr/bin/timeout}
     GITS=${GGDRIFT_GITS:-/usr/bin/git}; LSHELL=${GGDRIFT_SHELL:-/bin/zsh}; UO=${GGDRIFT_USEROWNED:-} # UO: test mode only, a file to treat as user-owned
+    ETCGC=${GGDRIFT_ETCGC:-/etc/gitconfig} # test mode only: the file standing in for the root-owned /etc/gitconfig
 else
     ROOT=/usr/local/libexec/ggshield-git-hooks; MANIFEST=$ROOT/$PINNAME
     GH=$(to 10 /usr/bin/dscl . -read "/Users/$(id -un)" NFSHomeDirectory </dev/null 2>/dev/null | awk '{print $2}')
     case $GH in /*) ;; *) die "cannot read the home directory of $(id -un)" ;; esac
     STATE=$GH/.local/state/ggshield-hooks-drift; QD=$GH/.local/bin/qd; PLIST=$GH/Library/LaunchAgents/dev.runcove.git-hookspath.plist
-    GITS="/usr/bin/git /opt/homebrew/bin/git /usr/local/bin/git"; UO=
+    GITS="/usr/bin/git /opt/homebrew/bin/git /usr/local/bin/git"; UO=; ETCGC=/etc/gitconfig
     LSHELL=$(to 10 /usr/bin/dscl . -read "/Users/$(id -un)" UserShell </dev/null 2>/dev/null | awk '{print $2}')
 fi
 if [ "$PRINT" -eq 1 ]; then echo "test=$TEST root=$ROOT state=$STATE qd=$QD home=$GH manifest=$MANIFEST"; exit 0; fi
@@ -417,7 +418,22 @@ incfile() ( # FILE DEPTH GIT CHAIN TOP: read FILE (TOP=1: a file git itself read
     [ "$(wc -l < "$INCN" | tr -d ' ')" -le 200 ] || { d "$gg: more than 200 included files: not all read"; return; }
     chain="$chain
 $f"
-    if [ "$top" -eq 0 ]; then
+    # round 29: install.sh puts `[include] path = /etc/gitconfig` in each Homebrew git's system config, and that ROOT-OWNED file (this exact path only) holds the
+    # config hook (hook.ggscan.event and .command, which the user cannot change): there only hook.ggscan.* other than those two, and core.hooksPath, are findings.
+    # Any other included file, and /etc/gitconfig when it is not root-owned, keeps the strict check.
+    etcok=0
+    if [ "$f" = "$ETCGC" ]; then
+        if [ "$TEST" -eq 1 ]; then [ "$f" != "$UO" ] && etcok=1; else [ "$(stat -f %u "$f" 2>/dev/null)" = 0 ] && etcok=1; fi
+    fi
+    if [ "$top" -eq 0 ] && [ "$etcok" -eq 1 ]; then
+        o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^(hook\.ggscan\.|core\.hookspath$)'); rc=$?
+        case $rc in
+        0) o=$(printf '%s\n' "$o" | grep -v -x -e 'hook\.ggscan\.event' -e 'hook\.ggscan\.command')
+           [ -z "$o" ] || d "$gg: the root-owned included file $(cap "$f") sets hook.ggscan.* other than the event and the command, or core.hooksPath (value not shown)" ;;
+        1) ;;
+        *) d "$gg: git could not read the included file $(cap "$f") (exit $rc)" ;;
+        esac
+    elif [ "$top" -eq 0 ]; then
         o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^(hook\.ggscan\.|core\.hookspath$)'); rc=$?
         case $rc in
         0) d "$gg: the included file $(cap "$f") sets hook.ggscan.* or core.hooksPath (value not shown)" ;;

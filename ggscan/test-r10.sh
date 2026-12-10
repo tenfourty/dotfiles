@@ -141,6 +141,10 @@ REALSYS=/opt/homebrew/etc/gitconfig
 REALSHA=$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)
 BREW=/opt/homebrew/bin/git
 sysgc_row_setup() { SG=$W/sysgc-$1; printf '[credential]\n\thelper = osxkeychain\n' > "$SG"; }
+# round 29: a scratch file standing in for the root-owned /etc/gitconfig (install.sh's block: event and command), and the option that names it (only a tree whose apply-user.sh knows it gets it,
+# so the same rows run against an older tree and fail there)
+etc_scratch() { ETCSC=$W/etcgc-$1; printf '# BEGIN ggshield-prepush\n[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n# END ggshield-prepush\n' "$2" > "$ETCSC"
+    ETCOPT=; ! grep -q -- '--etc-gitconfig' "$TREE/apply-user.sh" || ETCOPT="--etc-gitconfig $ETCSC"; }
 # one push with a given git, HOME gone, NO forced folder, system config = $SG ; prints the number of scans, and sets PRC to git's rc
 push10() { # GIT SYSFILE : returns scans in $got10
     local g=$1 sf=$2; n5=$((n5+1))
@@ -152,34 +156,35 @@ push10() { # GIT SYSFILE : returns scans in $got10
 }
 if want A1 || want A2 || want A3 || want C || want B; then stub; fi
 if want A1; then   # A: apply-user writes the hook into the Homebrew git's own system config (a scratch file via GIT_CONFIG_SYSTEM) and the no-HOME check finds it
-mkhome hA1; sysgc_row_setup A1; PFX=$W/none/ggshield-git-hooks
-sh "$TREE/apply-user.sh" --prefix "$STUB5" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A1.log" 2>&1; RC=$?
+mkhome hA1; sysgc_row_setup A1; PFX=$W/none/ggshield-git-hooks; etc_scratch A1 "$STUB5"
+sh "$TREE/apply-user.sh" --prefix "$STUB5" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" $ETCOPT >"$W/A1.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
 # the scan command in the config is the stub dir's prefix path; make it a real scan: point --prefix at a dir whose ggshield-prepush-scan is the real one
 # round 27 (10 Dec 2026): apply-user writes NEITHER hook.ggscan.event nor hook.ggscan.command into the system file (the event alone made receive-pack abort); both are forced by the environment
-if [ "$RC" -eq 0 ] && ! grep -q 'ggscan' "$SG" && grep -q 'osxkeychain' "$SG" && grep -q 'no config file holds hook.ggscan.command' "$W/A1.log" && grep -q 'no config file holds hook.ggscan.event' "$W/A1.log" && ! grep -q WARNING "$W/A1.log" \
+if [ "$RC" -eq 0 ] && ! grep -q 'ggscan' "$SG" && grep -q 'osxkeychain' "$SG" && grep -q "hook.ggscan.command comes from $ETCSC only (root-owned), once" "$W/A1.log" && grep -q "hook.ggscan.event comes from $ETCSC only (root-owned), once" "$W/A1.log" && ! grep -q WARNING "$W/A1.log" \
    && [ "$(env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$SG" $BREW config --show-origin --get-all hook.ggscan.event | grep -c "^file:$SG")" = 0 ] \
-   && [ "$REALSHA" = "$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)" ]; then ok "A1 ($V) apply-user --system-gits leaves neither the event nor the command in the git's own system file (round 27; credential line kept), the env -i HOME=/nonexistent check finds neither, the real $REALSYS unchanged"
+   && [ "$(git config --file "$SG" --get-all include.path)" = "$ETCSC" ] \
+   && [ "$REALSHA" = "$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)" ]; then ok "A1 ($V) apply-user --system-gits leaves neither the event nor the command in the git's own system file (round 27; credential line kept) but one include of the root-owned /etc/gitconfig (round 29), from which the env -i HOME=/nonexistent check reads each key once, the real $REALSYS unchanged"
 else bad "A1 ($V) system-gits write/check (rc=$RC: $(tr '\n' ' ' < "$W/A1.log" | cut -c1-140))"; fi
 fi
 if want A2; then   # A: the point of it: with HOME gone and no forced folder, Homebrew git (own system file only) runs the scan
-mkhome hA2; sysgc_row_setup A2; mkdir -p "$W/a2prefix"; printf '#!/bin/sh\necho scan >> "$SCANLOG"\nexit 0\n' > "$W/a2prefix/ggshield-prepush-scan"; chmod 755 "$W/a2prefix/ggshield-prepush-scan"
-sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A2.log" 2>&1; RC=$?
+mkhome hA2; sysgc_row_setup A2; mkdir -p "$W/a2prefix"; printf '#!/bin/sh\necho scan >> "$SCANLOG"\nexit 0\n' > "$W/a2prefix/ggshield-prepush-scan"; chmod 755 "$W/a2prefix/ggshield-prepush-scan"; etc_scratch A2 "$W/a2prefix"
+sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" $ETCOPT >"$W/A2.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
-# round 27 (10 Dec 2026): the system file holds neither key now, so a Homebrew git with HOME gone and NO forced env runs no config hook: 0 scans and the push goes out (rc 0) on every git version;
-# before, git 2.56 and later REFUSED the event with no command ("hook.ggscan.command must be configured") and older gits ran nothing. Named limit, as before: without HOME and the forced env nothing scans.
-if [ "$RC" -eq 0 ] && [ "$got10" = 0 ] && [ "$PRC" -eq 0 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (no event, no command): 0 scans, push rc=$PRC (nothing runs, nothing aborts)"
-else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s), push rc=$PRC (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
+# round 29 (10 Dec 2026, security's blocker): the system file holds neither key (round 27) but includes the root-owned /etc/gitconfig, which holds both, so a Homebrew git with HOME gone
+# and NO forced env runs the scan ONCE (round 27 had 0 scans and rc 0 here: a silent push; that is red on 0e0cb22). Named limit that remains: a git that does not read this system file at all.
+if [ "$RC" -eq 0 ] && [ "$got10" = 1 ] && [ "$PRC" -eq 0 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (no keys, an include of /etc/gitconfig): ONE scan, push rc=$PRC"
+else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s) (want 1), push rc=$PRC (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
 fi
 if want A3; then   # A: undo removes it (the rest kept); a git whose system config is not read back only WARNS (rc 0)
-mkhome hA3; sysgc_row_setup A3
-sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A3a.log" 2>&1
+mkhome hA3; sysgc_row_setup A3; etc_scratch A3 "$W/a2prefix"
+sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" $ETCOPT >"$W/A3a.log" 2>&1
 git config --file "$SG" hook.ggscan.event pre-push   # round 27: apply leaves nothing in the file; put back the event an earlier install wrote, so the undo has something to remove
 had=$(grep -c ggscan "$SG")
-sh "$TREE/undo-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A3b.log" 2>&1; URC=$?
+sh "$TREE/undo-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" ${ETCOPT:+--etc-gitconfig "$ETCSC"} >"$W/A3b.log" 2>&1; URC=$?
 printf '#!/bin/sh\nexit 0\n' > "$W/fakegit"; chmod 755 "$W/fakegit"
 mkhome hA3w; sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$W/fakegit" >"$W/A3c.log" 2>&1; WRC=$?
-if [ "$had" -ge 1 ] && [ "$URC" -eq 0 ] && ! grep -q ggscan "$SG" && grep -q osxkeychain "$SG" && [ "$WRC" -eq 0 ] && grep -q 'WARNING: .*fakegit: with the forced environment' "$W/A3c.log"; then ok "A3 ($V) undo-user removes hook.ggscan from the system file (credential kept); a git that does not read it back gives a WARNING and rc 0"
+if [ "$had" -ge 1 ] && [ "$URC" -eq 0 ] && ! grep -q ggscan "$SG" && ! grep -q include "$SG" && grep -q osxkeychain "$SG" && [ "$WRC" -eq 0 ] && grep -q 'WARNING: .*fakegit: with the forced environment' "$W/A3c.log"; then ok "A3 ($V) undo-user removes hook.ggscan from the system file (credential kept); a git that does not read it back gives a WARNING and rc 0"
 else bad "A3 ($V) undo/warn (had=$had undo rc=$URC warn rc=$WRC: $(tr '\n' ' ' < "$W/A3c.log" | cut -c1-100))"; fi
 fi
 if want C; then   # C: the header text parses and each clause is true for both gits

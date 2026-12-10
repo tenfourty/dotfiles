@@ -44,7 +44,7 @@ run() { # prints the exit code; output in $T/out
       GGDRIFT_L_GIT_CONFIG_KEY_1=$L_KEY1 GGDRIFT_L_GIT_CONFIG_VALUE_1=$L_VAL1 \
       GGDRIFT_L_GIT_CONFIG_KEY_2=$L_KEY2 GGDRIFT_L_GIT_CONFIG_VALUE_2=$L_VAL2 GGDRIFT_L_GIT_CONFIG_KEY_3=$L_KEY3 GGDRIFT_L_GIT_CONFIG_VALUE_3=$L_VAL3 \
       GGDRIFT_L_GIT_CONFIG_KEY_4=$L_KEY4 GGDRIFT_L_GIT_CONFIG_VALUE_4=$L_VAL4 \
-      GGDRIFT_L_GIT_CONFIG_PARAMETERS="$LPARAMS" GGDRIFT_L_GIT_CONFIG_GLOBAL="$LGLOBAL" GGDRIFT_L_XDG_CONFIG_HOME="$LXDG" GGDRIFT_L_HOME="$LHOME" GGDRIFT_TOOLDIR="$TOOLD" GGDRIFT_L_DEVELOPER_DIR="$LDEV" GGDRIFT_L_GIT_EXEC_PATH="$LGEP" GGDRIFT_L_GIT_SSH_COMMAND="$LGSC" GGDRIFT_L_https_proxy="$LHP" GGDRIFT_L_SSL_CERT_FILE="$LSCF" GGDRIFT_L_PYTHONNOUSERSITE="$LPNU" GGDRIFT_MANIFEST="${MAN:-$HERE/pinned-manifest}" GGDRIFT_ZB1="$TZ1" GGDRIFT_ZB2="$TZ2" GGDRIFT_USEROWNED="$UOWN" \
+      GGDRIFT_L_GIT_CONFIG_PARAMETERS="$LPARAMS" GGDRIFT_L_GIT_CONFIG_GLOBAL="$LGLOBAL" GGDRIFT_L_XDG_CONFIG_HOME="$LXDG" GGDRIFT_L_HOME="$LHOME" GGDRIFT_TOOLDIR="$TOOLD" GGDRIFT_L_DEVELOPER_DIR="$LDEV" GGDRIFT_L_GIT_EXEC_PATH="$LGEP" GGDRIFT_L_GIT_SSH_COMMAND="$LGSC" GGDRIFT_L_https_proxy="$LHP" GGDRIFT_L_SSL_CERT_FILE="$LSCF" GGDRIFT_L_PYTHONNOUSERSITE="$LPNU" GGDRIFT_MANIFEST="${MAN:-$HERE/pinned-manifest}" GGDRIFT_ZB1="$TZ1" GGDRIFT_ZB2="$TZ2" GGDRIFT_USEROWNED="$UOWN" GGDRIFT_ETCGC="$T/etc-gitconfig" \
       /usr/bin/timeout 120 sh "$SCRIPT" --test </dev/null > "$T/out" 2>&1; echo $?)
 }
 posts() { wc -l < "$T/posts" | tr -d ' '; }
@@ -456,4 +456,15 @@ alarm "alias with a backslash inside --no-verify" 'ali "zzbs = push --no-ver\\\\
 fresh; echo 'nohup sleep 45 &' > "$T/home/.zshrc"; t0=$(date +%s); rc=$(run); t1=$(date +%s)
 chk "$rc" 0 "a .zshrc that leaves a background child (nohup sleep 45 &): the check ends with a verdict (clean)"
 [ $((t1 - t0)) -lt 40 ]; chk $? 0 "... and does not wait for the child ($((t1 - t0)) s, the child sleeps 45)"
+# ---- round 29 (10 Dec 2026, security's blocker on round 27): Homebrew's system config holds `[include] path = /etc/gitconfig` and no hook key; /etc/gitconfig (root-owned) holds the event and the command.
+# $T/etc-gitconfig stands in for it (GGDRIFT_ETCGC, test mode only). Only that exact path, and only while root-owned, may hold them; every other include keeps the strict check.
+etcblock() { printf '[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n' "$T/root"; }
+fresh; etcblock > "$T/etc-gitconfig"; printf '[include]\n\tpath = %s/etc-gitconfig\n' "$T" > "$T/sys2"; rc=$(run)
+chk "$rc" 0 "round 29: Homebrew's system config only includes the root-owned /etc/gitconfig (event and command there): clean"
+chk "$(grep -c 'DRIFT' "$T/out")" 0 "round 29: ... and no finding is reported"
+alarm "round 29: the same block in an include of ANY OTHER file" 'etcblock > "$T/home/other-etc"; printf "[include]\n\tpath = %s/home/other-etc\n" "$T" > "$T/sys2"' 'git2: the included file .*other-etc sets hook.ggscan'
+alarm "round 29: the included /etc/gitconfig is user-owned" 'etcblock > "$T/etc-gitconfig"; printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"; UOWN=$T/etc-gitconfig' 'git2: the included file .*etc-gitconfig sets hook.ggscan'
+alarm "round 29: the included /etc/gitconfig also disables the hook" 'etcblock > "$T/etc-gitconfig"; printf "\tenabled = false\n" >> "$T/etc-gitconfig"; printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"' 'git2: the root-owned included file .*etc-gitconfig sets hook.ggscan.\* other than the event and the command'
+alarm "round 29: the included /etc/gitconfig sets core.hooksPath" 'etcblock > "$T/etc-gitconfig"; printf "[core]\n\thooksPath = /evil\n" >> "$T/etc-gitconfig"; printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"' 'git2: the root-owned included file .*etc-gitconfig sets hook.ggscan.\* other than the event and the command, or core.hooksPath'
+alarm "round 29: the include of /etc/gitconfig is missing its file" 'printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"' 'etc-gitconfig is missing or unreadable'
 echo "== $ok PASS, $bad FAIL"; [ "$bad" -eq 0 ]
