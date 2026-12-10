@@ -24,8 +24,8 @@
 #   6. prints the sha-256 of every installed file;
 #   6b. puts the same hook.ggscan config hook into the root-owned /etc/gitconfig (a marked block; the rest of the file is kept);
 #   7. runs the checked copy of apply-user.sh as the invoking user (zshenv, launchd agent, ~/.gitconfig, each with a .bak-r7). Since 5 Dec
-#      hook.ggscan.command is forced through GIT_CONFIG_* (zshenv and the launchd agent) and removed from ~/.gitconfig; ~/.gitconfig keeps the event.
-#      Round 10: the same step writes hook.ggscan into the system config of /opt/homebrew/bin/git and /usr/local/bin/git (as the user).
+#      hook.ggscan.command is forced through GIT_CONFIG_* (zshenv and the launchd agent) and removed from ~/.gitconfig; since round 27 (10 Dec 2026) the event is removed from it too (an event without the command aborts a push to a file:// or path remote).
+#      Round 10, changed in round 27: the same step removes both keys from the system config of /opt/homebrew/bin/git and /usr/local/bin/git (as the user).
 # Named limits (not closed by this script; the push scan is a hook, and a hook can be turned off by whoever runs git):
 #   - git push --no-verify;
 #   - `-c` or a later `GIT_CONFIG_*` entry, always (they beat the forced folder; round 12: measured with the folder present):
@@ -63,7 +63,7 @@ f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-ho
 f 59782147b59c084addb474ac6940c9bd96c3538d33c6399d56c86c69bd68a846 x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
 f 0c9079454a0876b1938cc9b30b5b5425e0018dd4e011aa9923e839d1ecca93f8 x ggshield-hooks-drift.sh
-f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
+f 8950ba06b54c7371105c58ebd0a3a2a4c6728381f0237127f8d476bf164e9738 - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 23f0b69955d210f75b18c52f586736c723ae96e035e3c2d49fcc73052f87d60a - ggshield-precheck.py
 f 0e3e56a7c298f6d586eb192c900107a0c1b8e40783bbafe6bc2bc25931c52888 x ggshield-prepush-scan
@@ -92,7 +92,7 @@ l ggshield-hookchain push-to-checkout
 l ggshield-hookchain reference-transaction
 l ggshield-hookchain sendemail-validate
 l ggshield-hookchain update
-a d2a974bdacc834a401458c7f59528eeec680b90eb1e97d434c68f52c8fdc8671 apply-user.sh
+a e0c33c6fb52754ba103b9401adac34375451b2012bd7964826f342ff5bdb7f5a apply-user.sh
 # MANIFEST-END
 MANIFEST_EOF
 }

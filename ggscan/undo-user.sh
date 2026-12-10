@@ -7,7 +7,9 @@
 # Round 2: the forced set is five keys (command, event, enabled, hook.pre-push.enabled besides core.hooksPath); the line break apply-user.sh
 # added to a ~/.zshenv without a final newline is taken out again (when the file is exactly the backup plus that one newline).
 # --command-only stops there and puts hook.ggscan.command BACK into ~/.gitconfig and each --system-gits system config (the state before
-# 5 Dec): the folder, hook.ggscan.event and core.hooksPath stay on the root folder. Without it the script goes on to the full undo below.
+# 5 Dec): the folder and core.hooksPath stay on the root folder. Without it the script goes on to the full undo below.
+# Round 27 (10 Dec 2026): apply-user.sh no longer leaves hook.ggscan.event in those files, so --command-only puts the EVENT back with the command:
+# a file never holds one without the other (the event alone aborts a push to a file:// or path remote, runcove-0cn27.256.8).
 # Round 10: --system-gits removes hook.ggscan from each listed git's own system config (see apply-user.sh); default none.
 # Round 11: that removal is checked (exit 1 when the section is still there, or a missing git's system file still holds it).
 set -u
@@ -60,11 +62,13 @@ if add in p:
 PYEOF
 if [ "$CMDONLY" -eq 1 ]; then
     CFAIL=0
+    git config --file "$GITCONF" --replace-all hook.ggscan.event pre-push || exit 1
     git config --file "$GITCONF" --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan" || exit 1
     for g in $SYSGITS; do
         [ -x "$g" ] || continue
-        if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan"; then
-            echo "undo-user.sh: hook.ggscan.command put back in the system config of $g"
+        if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.event pre-push &&
+           env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan"; then
+            echo "undo-user.sh: hook.ggscan.command and hook.ggscan.event put back in the system config of $g"
         else
             echo "undo-user.sh: could not put hook.ggscan.command back in the system config of $g" >&2; CFAIL=1
         fi

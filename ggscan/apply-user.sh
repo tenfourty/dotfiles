@@ -3,7 +3,7 @@
 # Points the user's own config at the root-owned hooks folder and adds the git config hook:
 #   ~/.zshenv                                  the forced folder (_ggh=) becomes PREFIX
 #   ~/Library/LaunchAgents/dev.runcove.git-hookspath.plist   same, then the three launchd variables are re-set now
-#   ~/.gitconfig                               core.hooksPath = PREFIX; hook.ggscan.event = pre-push
+#   ~/.gitconfig                               core.hooksPath = PREFIX (round 27: no hook.ggscan.event and no hook.ggscan.command)
 # 5 Dec 2026 (d_01M92AS0AS5SMWCFEEJTW0ZC3K): hook.ggscan.command is no longer written to any config file. It is FORCED, next to
 # core.hooksPath, in the GIT_CONFIG_COUNT/KEY_n/VALUE_n environment. Round 2 (same day, security's blocker): COUNT=5, so that no config
 # file (a repo's .git/config included) can switch the scan off either: KEY_0 core.hooksPath, KEY_1 hook.ggscan.command =
@@ -15,10 +15,16 @@
 # <file>.bak-ggscan-forced-20261205 (the state before the forced command; same only-if-absent rule; also each system git config). Idempotent.
 # install.sh runs this as the invoking user after the root part has installed and tested the folder. Run alone (no sudo):
 #   sh apply-user.sh [--prefix DIR] [--home DIR] [--no-launchctl] [--render OUTDIR] [--system-gits "GIT ..."] [--git-env NAME=VALUE]
+# Round 27 (10 Dec 2026, runcove-0cn27.256.8): hook.ggscan.event is no longer written to ~/.gitconfig or to a system git config either, and an
+# earlier install's copy is removed. WHY neither and not both: a user-owned file must not name the scan command (5 Dec; the drift check
+# alarms on it), so "both" is not allowed there; and the event alone is worse than nothing: git's local transport strips GIT_CONFIG_* from the
+# receive-pack it starts, which then reads the file's event with no command and aborts ("hook.ggscan.command must be configured or
+# hook.ggscan.event must be removed"), so a push to a file:// or path remote failed after the scan had passed. The event is still forced
+# in the environment (KEY_2), which is where it is needed; the drift check already accepts a ~/.gitconfig without it (round 9).
 # Round 10 (security's ruling A): --system-gits lists fixed-path gits (install.sh passes "/opt/homebrew/bin/git /usr/local/bin/git");
-# for each one that exists, hook.ggscan.event is written AS THE USER into that git's own system config and hook.ggscan.command is
-# removed from it (git config --system; Homebrew git reads /opt/homebrew/etc/gitconfig, never /etc/gitconfig, and the user owns it).
-# Then env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT config --show-origin --get-all hook.ggscan.command must find NO file copy,
+# for each one that exists, hook.ggscan.event and hook.ggscan.command are both removed AS THE USER from that git's own system config
+# (git config --system; Homebrew git reads /opt/homebrew/etc/gitconfig, never /etc/gitconfig, and the user owns it; round 27: the event too).
+# Then env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT config --show-origin --get-all hook.ggscan.command (and .event) must find NO file copy,
 # and the same git with the forced entries in its environment must find exactly one, with origin "command line:":
 # a WARNING if not (never a refusal). Default: no git is touched (so tests and render runs cannot write a real system config).
 # --git-env (repeatable, TEST ONLY) adds NAME=VALUE (e.g. GIT_CONFIG_SYSTEM=<scratch file>) to the write and the check.
@@ -171,9 +177,11 @@ fi
 
 GC="git config --file $GITCONF"
 $GC core.hooksPath "$PREFIX" || exit 1
-$GC --replace-all hook.ggscan.event pre-push || exit 1
-# 5 Dec 2026: the command is forced in the environment, never set in a file (--unset-all: exit 5 is "was not there", fine)
-$GC --unset-all hook.ggscan.command; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "apply-user.sh: could not remove hook.ggscan.command from $GITCONF (git config exit $rc)" >&2; exit 1; }
+# 5 Dec 2026: the command is forced in the environment, never set in a file (--unset-all: exit 5 is "was not there", fine).
+# Round 27: the event goes the same way, so the file never holds one without the other (see the header).
+for _k in hook.ggscan.command hook.ggscan.event; do
+    $GC --unset-all $_k; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "apply-user.sh: could not remove $_k from $GITCONF (git config exit $rc)" >&2; exit 1; }
+done
 
 if [ -n "$RENDER" ]; then
     # the 3 Dec form sets _ggr and _ggu on the two lines before _ggh=: start there, or the guard alone would read them unset (T14, 10 Dec 2026)
@@ -183,8 +191,8 @@ if [ -n "$RENDER" ]; then
     exit 0
 fi
 
-# round 10, changed 5 Dec 2026: the event in each fixed-path git's system config; the command is removed from it (forced in the environment instead).
-# A failure here warns; it does not stop the install.
+# round 10, changed 5 Dec 2026 and 10 Dec 2026 (round 27): neither hook.ggscan.event nor hook.ggscan.command stays in each fixed-path git's system config
+# (both are forced in the environment). A failure here warns; it does not stop the install.
 # gforced GIT ARGS...: GIT with no HOME and exactly the five forced entries (each one quoted word; round 2 replaced the word-split $FORCED string)
 gforced() { _g=$1; shift
     env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_COUNT=5 \
@@ -199,17 +207,18 @@ for g in $SYSGITS; do
     [ -x "$g" ] || continue
     sf=$(dirname "$(dirname "$g")")/etc/gitconfig
     if [ -f "$sf" ] && [ ! -e "$sf.bak-ggscan-forced-20261205" ]; then cp -p "$sf" "$sf.bak-ggscan-forced-20261205" || echo "apply-user.sh: WARNING: cannot back up $sf" >&2; fi
-    if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.event pre-push; then
-        env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --unset-all hook.ggscan.command; rc=$?
-        if [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]; then echo "apply-user.sh: hook.ggscan.event written, hook.ggscan.command removed in the system config of $g"
-        else echo "apply-user.sh: WARNING: could not remove hook.ggscan.command from the system config of $g (git config exit $rc)" >&2; fi
-    else
-        echo "apply-user.sh: WARNING: could not write hook.ggscan to the system config of $g" >&2
-    fi
+    sgok=1
+    for hk in hook.ggscan.event hook.ggscan.command; do
+        env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --unset-all "$hk"; rc=$?
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then sgok=0; echo "apply-user.sh: WARNING: could not remove $hk from the system config of $g (git config exit $rc)" >&2; fi
+    done
+    [ "$sgok" -eq 0 ] || echo "apply-user.sh: hook.ggscan.event and hook.ggscan.command removed from the system config of $g"
     # no HOME, no forced environment: any file origin left is a copy (only the origin column is printed, never the value)
-    left=$(env -i PATH=/usr/bin:/bin HOME=/nonexistent $GENV "$g" config --show-origin --get-all hook.ggscan.command 2>/dev/null | awk -F'\t' '{print $1}' | sort -u | tr '\n' ' ')
-    if [ -z "$left" ]; then echo "apply-user.sh: $g: no config file holds hook.ggscan.command"
-    else echo "apply-user.sh: WARNING: $g still reads hook.ggscan.command from: $left(a root-owned /etc/gitconfig copy is not the user's to remove)" >&2; fi
+    for hk in hook.ggscan.command hook.ggscan.event; do
+        left=$(env -i PATH=/usr/bin:/bin HOME=/nonexistent $GENV "$g" config --show-origin --get-all "$hk" 2>/dev/null | awk -F'\t' '{print $1}' | sort -u | tr '\n' ' ')
+        if [ -z "$left" ]; then echo "apply-user.sh: $g: no config file holds $hk"
+        else echo "apply-user.sh: WARNING: $g still reads $hk from: $left(a root-owned /etc/gitconfig copy is not the user's to remove)" >&2; fi
+    done
     # with the forced entries: each of the four hook keys has one value from "command line:" (the command: only that one value at all)
     for hk in hook.ggscan.command hook.ggscan.event hook.ggscan.enabled hook.pre-push.enabled; do
         got=$(gforced "$g" config --show-origin --get-all "$hk" 2>/dev/null | awk -F'\t' '$1 == "command line:" {n++} END {print n + 0}')

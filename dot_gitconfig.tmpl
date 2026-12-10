@@ -11,8 +11,9 @@
 	path = ~/.config/git/work-gg.inc
 	path = ~/.config/git/forge.inc
 {{- /* Root folder while its scan script exists at render time, else the user folder while its pre-push exists (that pre-push
-runs the scan, so the config hook's event is wired only for the root folder; its command is NOT set here: it is forced in the
-GIT_CONFIG_* environment by dot_zshenv and the dev.runcove.git-hookspath agent, 5 Dec 2026), else the root folder plus a hook that REFUSES every push
+runs the scan; neither the config hook's command nor its event is set here: both are forced in the GIT_CONFIG_* environment by
+dot_zshenv and the dev.runcove.git-hookspath agent, 5 Dec 2026; the event alone, without the command, made a push to a file:// or path
+remote abort in git's receive-pack, which does not get that environment: 10 Dec 2026, runcove-0cn27.256.8), else the root folder plus a hook that REFUSES every push
 (the command is double-quoted: an unquoted ; starts a git config comment and cut it to a command that exits 0; git appends the
 hook's arguments, which the trailing word absorbs). */}}
 {{- $root := "/usr/local/libexec/ggshield-git-hooks" }}
@@ -20,8 +21,6 @@ hook's arguments, which the trailing word absorbs). */}}
 {{- if stat (print $root "/ggshield-prepush-scan") }}
 [core]
 	hooksPath = {{ $root }}
-[hook "ggscan"]
-	event = pre-push
 {{- else if stat (print $user "/pre-push") }}
 [core]
 	hooksPath = {{ $user }}

@@ -156,25 +156,25 @@ mkhome hA1; sysgc_row_setup A1; PFX=$W/none/ggshield-git-hooks
 sh "$TREE/apply-user.sh" --prefix "$STUB5" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A1.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
 # the scan command in the config is the stub dir's prefix path; make it a real scan: point --prefix at a dir whose ggshield-prepush-scan is the real one
-# round 3 (5 Dec 2026): since round 8 apply-user writes only the EVENT into the system file; the command is forced by the environment (no config file holds it)
-if [ "$RC" -eq 0 ] && grep -q 'hook.ggscan.event\|event = pre-push' "$SG" && ! grep -q 'command\|ggshield-prepush-scan' "$SG" && grep -q 'osxkeychain' "$SG" && grep -q 'no config file holds hook.ggscan.command' "$W/A1.log" && ! grep -q WARNING "$W/A1.log" \
-   && [ "$(env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$SG" $BREW config --show-origin --get-all hook.ggscan.event | grep -c "^file:$SG")" = 1 ] \
-   && [ "$REALSHA" = "$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)" ]; then ok "A1 ($V) apply-user --system-gits writes the event (no command, round 8) into the git's own system file (credential line kept), the env -i HOME=/nonexistent check finds it, the real $REALSYS unchanged"
+# round 27 (10 Dec 2026): apply-user writes NEITHER hook.ggscan.event nor hook.ggscan.command into the system file (the event alone made receive-pack abort); both are forced by the environment
+if [ "$RC" -eq 0 ] && ! grep -q 'ggscan' "$SG" && grep -q 'osxkeychain' "$SG" && grep -q 'no config file holds hook.ggscan.command' "$W/A1.log" && grep -q 'no config file holds hook.ggscan.event' "$W/A1.log" && ! grep -q WARNING "$W/A1.log" \
+   && [ "$(env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_SYSTEM="$SG" $BREW config --show-origin --get-all hook.ggscan.event | grep -c "^file:$SG")" = 0 ] \
+   && [ "$REALSHA" = "$([ -f "$REALSYS" ] && sha "$REALSYS" || echo none)" ]; then ok "A1 ($V) apply-user --system-gits leaves neither the event nor the command in the git's own system file (round 27; credential line kept), the env -i HOME=/nonexistent check finds neither, the real $REALSYS unchanged"
 else bad "A1 ($V) system-gits write/check (rc=$RC: $(tr '\n' ' ' < "$W/A1.log" | cut -c1-140))"; fi
 fi
 if want A2; then   # A: the point of it: with HOME gone and no forced folder, Homebrew git (own system file only) runs the scan
 mkhome hA2; sysgc_row_setup A2; mkdir -p "$W/a2prefix"; printf '#!/bin/sh\necho scan >> "$SCANLOG"\nexit 0\n' > "$W/a2prefix/ggshield-prepush-scan"; chmod 755 "$W/a2prefix/ggshield-prepush-scan"
 sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A2.log" 2>&1; RC=$?
 push10 "$BREW" "$SG"
-# round 3: round 8 moved the command into the forced environment, so a Homebrew git with HOME gone and NO forced env has the event but no command and does not scan: 0 (accepted by the round-8 ruling)
-# round 2 (5 Dec 2026, security nit): the push's exit code is asserted too. git 2.56 and later REFUSE an event with no command ("hook.ggscan.command must be configured"), so rc != 0 there; an older git just runs nothing (rc 0)
-A2REF=0; case $("$BREW" --version) in "git version 2.56"* | "git version 2.5"[7-9]* | "git version 2."[6-9]* | "git version "[3-9]*) A2REF=1 ;; esac
-if [ "$RC" -eq 0 ] && [ "$got10" = 0 ] && { [ "$A2REF" = 0 ] || [ "$PRC" -ne 0 ]; } && { [ "$A2REF" = 1 ] || [ "$PRC" -eq 0 ]; }; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (event, no command): 0 scans, push rc=$PRC ($([ "$A2REF" = 1 ] && echo "refused: git $("$BREW" --version | cut -d' ' -f3) wants the command" || echo "older git: nothing runs"))"
+# round 27 (10 Dec 2026): the system file holds neither key now, so a Homebrew git with HOME gone and NO forced env runs no config hook: 0 scans and the push goes out (rc 0) on every git version;
+# before, git 2.56 and later REFUSED the event with no command ("hook.ggscan.command must be configured") and older gits ran nothing. Named limit, as before: without HOME and the forced env nothing scans.
+if [ "$RC" -eq 0 ] && [ "$got10" = 0 ] && [ "$PRC" -eq 0 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (no event, no command): 0 scans, push rc=$PRC (nothing runs, nothing aborts)"
 else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s), push rc=$PRC (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
 fi
 if want A3; then   # A: undo removes it (the rest kept); a git whose system config is not read back only WARNS (rc 0)
 mkhome hA3; sysgc_row_setup A3
 sh "$TREE/apply-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A3a.log" 2>&1
+git config --file "$SG" hook.ggscan.event pre-push   # round 27: apply leaves nothing in the file; put back the event an earlier install wrote, so the undo has something to remove
 had=$(grep -c ggscan "$SG")
 sh "$TREE/undo-user.sh" --prefix "$W/a2prefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/A3b.log" 2>&1; URC=$?
 printf '#!/bin/sh\nexit 0\n' > "$W/fakegit"; chmod 755 "$W/fakegit"
@@ -223,6 +223,7 @@ n2_setup() { # ROW : fake home $H, a copy $A, a prefix $P with the files, the us
 if want N2a; then   # a leftover gitconfig.lock: undo-user fails, the section is still there, uninstall keeps PREFIX; without the lock it removes both
 n2_setup N2a; sysgc_row_setup N2a
 sh "$TREE/apply-user.sh" --prefix "$P" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/N2a-apply.log" 2>&1
+git config --file "$SG" hook.ggscan.event pre-push   # round 27: apply leaves nothing in the file; put back the event an earlier install wrote
 had=$(grep -c ggscan "$SG"); : > "$SG.lock"
 sh "$TREE/undo-user.sh" --prefix "$P" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/N2a-undo.log" 2>&1; URC=$?
 env HOME="$H" timeout 120 /bin/sh "$A/uninstall.sh" --prefix "$P" --home "$H" --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" >"$W/N2a.log" 2>&1 </dev/null; RC=$?
