@@ -148,7 +148,7 @@ etc_scratch() { ETCSC=$W/etcgc-$1; printf '# BEGIN ggshield-prepush\n[hook "ggsc
 # one push with a given git, HOME gone, NO forced folder, system config = $SG ; prints the number of scans, and sets PRC to git's rc
 push10() { # GIT SYSFILE : returns scans in $got10
     local g=$1 sf=$2; n5=$((n5+1))
-    ( cd "$rep5" && echo "d$n5" > "d$n5.txt" && git add . && git commit -q -m "d$n5" --no-verify ) </dev/null
+    ( cd "$rep5" && echo "${PUSHBODY:-d$n5}" > "d$n5.txt" && git add . && git commit -q -m "d$n5" --no-verify ) </dev/null
     : > "$SL5"
     local ea=() ga=() x; for x in "${@:3}"; do case $x in GIT_CONFIG_*) ea+=("$x") ;; *) ga+=("$x") ;; esac; done
     ( cd "$rep5" && env -i PATH="$STUB5:/usr/bin:/bin" HOME=/nonexistent SCANLOG="$SL5" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_SYSTEM="$sf" GIT_CONFIG_GLOBAL=/dev/null ${ea[@]+"${ea[@]}"} "$g" ${ga[@]+"${ga[@]}"} push -q origin main </dev/null >/dev/null 2>&1 ); PRC=$?
@@ -175,6 +175,16 @@ push10 "$BREW" "$SG"
 # and NO forced env runs the scan ONCE (round 27 had 0 scans and rc 0 here: a silent push; that is red on 0e0cb22). Named limit that remains: a git that does not read this system file at all.
 if [ "$RC" -eq 0 ] && [ "$got10" = 1 ] && [ "$PRC" -eq 0 ]; then ok "A2 ($V) Homebrew git, HOME gone, no forced env, only its own system file (no keys, an include of /etc/gitconfig): ONE scan, push rc=$PRC"
 else bad "A2 ($V) Homebrew git push with only the system file: $got10 scan(s) (want 1), push rc=$PRC (apply rc=$RC; $(tr '\n' ' ' < "$W/A2.log" | cut -c1-100))"; fi
+# round 30 (nit): the planted-secret twin of A2. The scan here is a stub that reads the ref line git hands it and refuses (exit 1) when the pushed commit holds the marker; the push must be refused
+# after ONE scan and the bare remote's main must not move.
+mkhome hA2s; sysgc_row_setup A2s; mkdir -p "$W/a2sprefix"
+printf '#!/bin/sh\necho scan >> "$SCANLOG"\nwhile read -r lr ls rr rs; do git show "$ls" 2>/dev/null | grep -q PLANTED-SECRET-MARKER && { echo "ggscan stub: the push is refused" >&2; exit 1; }; done\nexit 0\n' > "$W/a2sprefix/ggshield-prepush-scan"; chmod 755 "$W/a2sprefix/ggshield-prepush-scan"; etc_scratch A2s "$W/a2sprefix"
+sh "$TREE/apply-user.sh" --prefix "$W/a2sprefix" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" $ETCOPT >"$W/A2s.log" 2>&1; RC=$?
+REMB=$(git --git-dir="$rep5.git" rev-parse main)
+PUSHBODY="PLANTED-SECRET-MARKER a2" push10 "$BREW" "$SG"; REMA=$(git --git-dir="$rep5.git" rev-parse main)
+( cd "$rep5" && git reset -q --hard origin/main ) </dev/null
+if [ "$RC" -eq 0 ] && [ "$got10" = 1 ] && [ "$PRC" -ne 0 ] && [ "$REMB" = "$REMA" ]; then ok "A2S ($V) the same setup with a planted secret in the pushed commit: ONE scan, push refused (rc=$PRC), the remote's main unchanged"
+else bad "A2S ($V) planted secret, Homebrew git, system file only: $got10 scan(s) (want 1), push rc=$PRC (want != 0), remote main $([ "$REMB" = "$REMA" ] && echo unchanged || echo MOVED) (apply rc=$RC)"; fi
 fi
 if want A3; then   # A: undo removes it (the rest kept); a git whose system config is not read back only WARNS (rc 0)
 mkhome hA3; sysgc_row_setup A3; etc_scratch A3 "$W/a2prefix"

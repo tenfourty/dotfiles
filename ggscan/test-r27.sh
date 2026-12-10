@@ -114,12 +114,43 @@ hpush() { local r=$1 kind=$2; shift 2; rn=$((rn+1)); : > "$W/logs/$r.scan"; : > 
     RC=$?; SCANS=$(grep -c '^scan$' "$W/logs/$r.scan"); }
 mkhome r1; apply r1; ARC=$?
 hpush R1 clean;  row R1-HUSKY-CLEAN red-on-old "repo-local core.hooksPath, HOME present, no forced env, Homebrew git: a clean push runs ONE scan and goes out (rc $RC, $SCANS scan(s); apply rc $ARC)" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ] && [ "$3" -eq 0 ]' _ "$RC" "$SCANS" "$ARC"
-hpush R2 secret; row R2-HUSKY-SECRET red-on-old "the same with a planted secret: refused (rc $RC, $SCANS scan(s)), not pushed silently" bash -c '[ "$1" -ne 0 ] && [ "$2" -ge 1 ]' _ "$RC" "$SCANS"
+# refused_kept ROW: the scan's refusal message, and the bare remote's main did not move (HB before, HA after); refused_once also wants exactly one scan
+refused_kept() { refused "$1" && [ "$HB" = "$HA" ]; }
+refused_once() { refused_kept "$1" && [ "$SCANS" -eq 1 ]; }
+HB=$(g -C "$HURL" rev-parse refs/heads/main)
+hpush R2 secret; HA=$(g -C "$HURL" rev-parse refs/heads/main)
+row R2-HUSKY-SECRET red-on-old "the same with a planted secret: refused with the scan's message (rc $RC, $SCANS scan(s)), the bare remote's main $([ "$HB" = "$HA" ] && echo unchanged || echo MOVED)" refused_kept R2
 hpush R3 clean "${FORCED[@]}"; row R3-HUSKY-FORCED green-both "the same repo with the forced environment as well: a clean push goes out (rc $RC, $SCANS scan(s))" bash -c '[ "$1" -eq 0 ] && [ "$2" -ge 1 ]' _ "$RC" "$SCANS"
+
+# ---- W: round 30 (security's FIX_THEN_SHIP on round 29), fix 2: a repo's own config switches the scan off with hook.pre-push.enabled=false or hook.ggscan.enabled=false. Homebrew git 2.56 honours the first
+# (Apple Git 2.54 ignores the event-level key, measured 10 Dec 2026), both gits honour the second. With the forced environment (KEY_3 and KEY_4 pin both to true) the scan still runs once and a planted secret is
+# refused; with NO forced environment nothing pins them against the repo's own .git/config: the named LIMIT row (0 scans there).
+for wk in hook.pre-push.enabled hook.ggscan.enabled; do
+    g -C "$HK" config "$wk" false
+    HB=$(g -C "$HURL" rev-parse refs/heads/main)
+    hpush "W-$wk-s" secret "${FORCED[@]}"; HA=$(g -C "$HURL" rev-parse refs/heads/main)
+    row "W-SECRET-$wk" green-both "repo-local $wk=false with the forced environment: a planted secret is refused (rc $RC, $SCANS scan(s)), the bare remote's main $([ "$HB" = "$HA" ] && echo unchanged || echo MOVED)" refused_once "W-$wk-s"
+    hpush "W-$wk-c" clean "${FORCED[@]}"
+    row "W-CLEAN-$wk" green-both "repo-local $wk=false with the forced environment: a clean push still runs ONE scan and goes out (rc $RC, $SCANS scan(s))" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ]' _ "$RC" "$SCANS"
+    hpush "W-$wk-n" secret
+    row "W-LIMIT-$wk" limit "NAMED LIMIT: repo-local $wk=false and NO forced environment: nothing pins it, the Homebrew git runs $SCANS scan(s) and the secret goes out (rc $RC)" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 0 ]' _ "$RC" "$SCANS"
+    g -C "$HK" config --unset "$wk"
+done
+# apply-user.sh WARNS when ~/.gitconfig or the system file sets either key false, or any hook.pre-push.* key [red-on-old]
+mkhome w1; git config --file "$SG" hook.pre-push.enabled false; git config --file "$H/.gitconfig" hook.ggscan.enabled false
+apply w1; RC=$?
+row W-APPLY-WARNS red-on-old "apply-user.sh (rc $RC) warns about hook.pre-push.enabled=false in the system file and hook.ggscan.enabled=false in ~/.gitconfig" bash -c '[ "$1" -eq 0 ] && grep -q "WARNING: the system config of .* sets a hook.pre-push" "$2" && grep -q "WARNING: .*/.gitconfig sets hook.ggscan.enabled to false" "$2"' _ "$RC" "$W/w1.log"
+mkhome w2; apply w2; RC=$?
+row W-APPLY-QUIET green-both "apply-user.sh on a clean home (rc $RC) warns about neither key" bash -c '[ "$1" -eq 0 ] && ! grep -q "sets a hook.pre-push\|enabled to false" "$2"' _ "$RC" "$W/w2.log"
 
 # ---- G8: --command-only puts the pair back together (from the state the install leaves: neither key in either file)
 mkhome g8; sh "$TREE/undo-user.sh" --prefix "$HD" --home "$H" --no-launchctl --command-only --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" > "$W/g8u.log" 2>&1 </dev/null; RC=$?
 row G8-COMMAND-ONLY red-on-old "undo-user.sh --command-only (rc $RC) leaves ~/.gitconfig and the system file with the event AND the command" bash -c '[ "$3" -eq 0 ] && for f in "$1" "$2"; do git config --file "$f" --get-all hook.ggscan.event >/dev/null 2>&1 && git config --file "$f" --get-all hook.ggscan.command >/dev/null 2>&1 || exit 1; done' _ "$H/.gitconfig" "$SG" "$RC"
+
+# G8B (round 30 nit): the keys first, the include last. A git whose command write fails keeps its include (it is never left with neither).
+mkhome g8b; apply g8b; WG=$W/wrapgit; printf '#!/bin/sh\ncase "$*" in *"--replace-all hook.ggscan.command"*) echo "wrapgit: refusing the command write" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$BREW" > "$WG"; chmod 755 "$WG"
+sh "$TREE/undo-user.sh" --prefix "$HD" --home "$H" --no-launchctl --command-only --system-gits "$WG" --git-env GIT_CONFIG_SYSTEM="$SG" ${ETCOPT:+--etc-gitconfig "$ETCSC"} > "$W/g8b.log" 2>&1 </dev/null; RC=$?
+row G8B-ORDER red-on-old "undo-user.sh --command-only with a failing command write (rc $RC, want != 0) keeps the system file's include of /etc/gitconfig" bash -c '[ "$1" -ne 0 ] && [ "$(git config --file "$2" --get-all include.path)" = "$3" ]' _ "$RC" "$SG" "$ETCSC"
 
 # ---- G9: the dotfiles template (chezmoi renders ~/.gitconfig from it)
 row G9-TEMPLATE red-on-old "dot_gitconfig.tmpl writes no hook.ggscan event anywhere in the section (it never held the command)" bash -c '! awk "/^\\[hook \\\"ggscan\\\"\\]/ {s=1; next} /^\\[/ {s=0} s && /^[[:space:]]*(event|command)[[:space:]]*=/ {f=1} END {exit !f}" "$1"' _ "$TREE/../dot_gitconfig.tmpl"

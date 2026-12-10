@@ -26,6 +26,9 @@
 # Each --system-gits system config now gets `[include] path = /etc/gitconfig` (--etc-gitconfig FILE replaces that path, TEST ONLY). /etc/gitconfig is
 # root-owned and holds BOTH keys (install.sh step 6b), so that git reads event and command with no env, no user-owned file names the command, and the
 # receive-pack a local-transport push starts sees both keys (round 27's abort stays fixed). Idempotent (added once); undo-user.sh removes it.
+# Round 30 (10 Dec 2026, security's FIX_THEN_SHIP on round 29): the post-check also WARNS when ~/.gitconfig or a listed git's system config sets hook.ggscan.enabled=false or any
+# hook.pre-push.* key (a Homebrew git 2.56 honours hook.pre-push.enabled=false, Apple Git 2.54 ignores the event-level key: measured 10 Dec 2026). The forced environment pins both to true;
+# with NO forced environment nothing can pin them against a repo's own .git/config (named limit, runcove-0cn27.256).
 # Round 10 (security's ruling A): --system-gits lists fixed-path gits (install.sh passes "/opt/homebrew/bin/git /usr/local/bin/git");
 # for each one that exists, hook.ggscan.event and hook.ggscan.command are both removed AS THE USER from that git's own system config
 # (git config --system; Homebrew git reads /opt/homebrew/etc/gitconfig, never /etc/gitconfig, and the user owns it; round 27: the event too).
@@ -211,6 +214,18 @@ gforced() { _g=$1; shift
         GIT_CONFIG_KEY_4=hook.pre-push.enabled GIT_CONFIG_VALUE_4=true \
         $GENV "$_g" "$@"
 }
+# round 30: a switch-off key in a config file the user or a repo owner can write: hook.ggscan.enabled that is false, or any hook.pre-push.* key (git's hook.<event>.enabled, which
+# Homebrew git 2.56 knows and Apple Git 2.54 ignores). The forced environment outvotes the key, but a process with no forced environment (and a repo's own .git/config, which
+# nothing can pin then: named limit) would run no scan. Only warns, like the other post-checks.
+switchoff() { # GIT LABEL SCOPE-ARGS...: warn about those keys in the file GIT reads with SCOPE-ARGS (--system, or --file F), includes not followed
+    _g=$1; _l=$2; shift 2
+    _o=$(env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$_g" config "$@" --name-only --get-regexp '^hook[.]pre-push[.]' 2>/dev/null) &&
+        echo "apply-user.sh: WARNING: $_l sets a hook.pre-push.* key ($(printf '%s' "$_o" | tr '\n' ' ')): it can switch every pre-push hook off; remove it" >&2
+    _o=$(env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$_g" config "$@" --type=bool --get-all hook.ggscan.enabled 2>/dev/null) &&
+        printf '%s\n' "$_o" | grep -Fxq false &&
+        echo "apply-user.sh: WARNING: $_l sets hook.ggscan.enabled to false: it can switch the scan off; remove it" >&2
+    return 0
+}
 for g in $SYSGITS; do
     [ -x "$g" ] || continue
     sf=$(dirname "$(dirname "$g")")/etc/gitconfig
@@ -239,6 +254,7 @@ for g in $SYSGITS; do
         elif [ "${inetc:-0}" = 1 ]; then echo "apply-user.sh: $g: with no environment, $hk comes from $ETCGC only (root-owned), once"
         else echo "apply-user.sh: WARNING: $g reads $hk ${inetc:-0} times from $ETCGC, not once: with no forced environment it runs no config hook (is install.sh's block in $ETCGC?)" >&2; fi
     done
+    switchoff "$g" "the system config of $g" --system
     # with the forced entries: each of the four hook keys has one value from "command line:" (the command: only that one value at all)
     for hk in hook.ggscan.command hook.ggscan.event hook.ggscan.enabled hook.pre-push.enabled; do
         got=$(gforced "$g" config --show-origin --get-all "$hk" 2>/dev/null | awk -F'\t' '$1 == "command line:" {n++} END {print n + 0}')
@@ -249,6 +265,7 @@ for g in $SYSGITS; do
     done
 done
 
+command -v git >/dev/null 2>&1 && switchoff git "$GITCONF" --file "$GITCONF"
 if [ "$LAUNCHCTL" -eq 1 ]; then
     # same command the agent runs at load (it keeps its own guard for a foreign GIT_CONFIG_COUNT), so a GUI app started from now on sees the new folder
     cmd=$(plutil -extract ProgramArguments.2 raw -o - "$PLIST") && /bin/sh -c "$cmd" || echo "apply-user.sh: could not re-set the launchd variables (they apply at next login)" >&2

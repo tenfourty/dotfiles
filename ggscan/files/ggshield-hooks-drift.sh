@@ -87,7 +87,7 @@
 #     mean someone is trying to steer the scan, so the zsh probes still report any; launchd's environment and a one-off `GGSHIELD_X=y git push`
 #     are not seen.
 #   - the check runs from / with a clean environment: a repo's own .git/config and a worktree config are never
-#     read (the global and system includeIf FILES are read, whatever their condition), so a repo-local `hook.ggscan.enabled=false` or `core.hooksPath` is not seen (the forced environment outranks a repo's
+#     read (the global and system includeIf FILES are read, whatever their condition), so a repo-local `hook.ggscan.enabled=false`, `hook.pre-push.enabled=false` or `core.hooksPath` is not seen (round 30: the same keys in a global, system or included file ARE findings; with no forced environment nothing pins them against a repo's own config) (the forced environment outranks a repo's
 #     hooksPath; nothing outranks `git -c`, `--no-verify`, or a process's own GIT_CONFIG_*).
 #   - GIT_CONFIG_PARAMETERS (what `git -c` sets) overrides the COUNT/KEY/VALUE list: it is checked in launchd's environment only, never in a
 #     running process; likewise a process started before the environment was set keeps its old one.
@@ -425,12 +425,26 @@ $f"
     if [ "$f" = "$ETCGC" ]; then
         if [ "$TEST" -eq 1 ]; then [ "$f" != "$UO" ] && etcok=1; else [ "$(stat -f %u "$f" 2>/dev/null)" = 0 ] && etcok=1; fi
     fi
+    # round 30: a repo's own config can switch the scan off with hook.pre-push.enabled=false or hook.ggscan.enabled=false, and only the forced environment outvotes that:
+    # in any file git reads (the user's global and the system ones too), hook.ggscan.enabled that is false (or not a boolean) and any hook.pre-push.* key is a finding.
+    o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^hook\.pre-push\.'); rc=$?
+    case $rc in
+    0) d "$gg: $(cap "$f") sets a hook.pre-push.* key (it can switch every pre-push hook off; value not shown)" ;;
+    1) ;;
+    *) d "$gg: git could not read hook.pre-push.* in $(cap "$f") (exit $rc)" ;;
+    esac
+    o=$(gcfg "$gg" config --file "$f" --no-includes --type=bool --get-all hook.ggscan.enabled); rc=$?
+    case $rc in
+    0) printf '%s\n' "$o" | grep -Fxq false && d "$gg: $(cap "$f") sets hook.ggscan.enabled to false (it can switch the scan off)" ;;
+    1) ;;
+    *) d "$gg: $(cap "$f") sets hook.ggscan.enabled to something git cannot read as true or false (exit $rc)" ;;
+    esac
     if [ "$top" -eq 0 ] && [ "$etcok" -eq 1 ]; then
         o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^(hook\.ggscan\.|core\.hookspath$)'); rc=$?
         case $rc in
         0) o=$(printf '%s\n' "$o" | grep -v -x -e 'hook\.ggscan\.event' -e 'hook\.ggscan\.command')
            [ -z "$o" ] || d "$gg: the root-owned included file $(cap "$f") sets hook.ggscan.* other than the event and the command, or core.hooksPath (value not shown)" ;;
-        1) ;;
+        1) d "$gg: the included file $(cap "$f") holds neither hook.ggscan.event nor hook.ggscan.command (round 30): with no forced environment this git runs no config hook" ;;
         *) d "$gg: git could not read the included file $(cap "$f") (exit $rc)" ;;
         esac
     elif [ "$top" -eq 0 ]; then
@@ -524,6 +538,23 @@ for g in $GITS; do
         hh hook list pre-push | grep -Fxq ggscan || d "$g: in a repository whose own .git/config sets hostile values (enabled=false, empty event), git hook list pre-push does not list ggscan: a repo can switch the scan off"
     fi
     incscan "$g"
+    # round 30 (security's FIX_THEN_SHIP on round 29): with NO forced environment and no home, each git must read hook.ggscan.event (pre-push) and hook.ggscan.command (the scan)
+    # exactly once, both from the root-owned $ETCGC. A Homebrew-type git with no include of it, an /etc/gitconfig without the block, a system config the user cannot write
+    # (another account's Homebrew) and a git that appeared after the install all run no config hook and push with rc 0.
+    etcroot=0
+    if [ "$TEST" -eq 1 ]; then [ "$ETCGC" != "$UO" ] && etcroot=1; else [ "$(stat -f %u "$ETCGC" 2>/dev/null)" = 0 ] && etcroot=1; fi
+    for hk in "hook.ggscan.event pre-push" "hook.ggscan.command $SCAN"; do
+        no=$(cd / && to 20 /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent "$g" config --show-origin --get-all "${hk% *}" </dev/null 2>/dev/null); nrc=$?
+        nn=0; nbad=0
+        while IFS= read -r nl; do
+            [ -n "$nl" ] || continue
+            nn=$((nn + 1))
+            [ "${nl%%"$TAB"*}" = "file:$ETCGC" ] && [ "$etcroot" -eq 1 ] && [ "${nl#*"$TAB"}" = "${hk#* }" ] || nbad=1
+        done <<NOEOF
+$no
+NOEOF
+        { [ "$nrc" -eq 0 ] && [ "$nn" -eq 1 ] && [ "$nbad" -eq 0 ]; } || d "$g: with no forced environment and no home, ${hk% *} does not come exactly once, with the pinned value, from the root-owned $ETCGC (exit $nrc, $nn value(s)): such a git runs no config hook"
+    done
     # hook.ggscan.command, each value with its origin (round 8: forced in the environment, so exactly one `command line:` value and no copy in a
     # file the user owns). The value is only compared, never shown.
     ho=$(c config --includes --show-origin --get-all hook.ggscan.command); hn=0; hbad=0; hcl=0

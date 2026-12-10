@@ -27,8 +27,10 @@ fresh() { # $T/root (a copy of the pin), $T/home, $T/state, a qd stub that logs 
     printf '[core]\n\thooksPath = %s\n[hook "ggscan"]\n\tevent = pre-push\n' "$T/root" > "$T/home/.gitconfig"
     printf '#!/bin/sh\necho "$@" >> "%s/posts"\n[ -f "%s/qdfail" ] && exit 1\nexit 0\n' "$T" "$T" > "$T/bin/qd"; chmod 755 "$T/bin/qd"
     printf '#!/bin/sh\nGIT_CONFIG_SYSTEM="%s/sys2" exec /usr/bin/git "$@"\n' "$T" > "$T/bin/git2"; chmod 755 "$T/bin/git2"; : > "$T/sys2"
+    # round 30: each git's system config includes the root-owned /etc/gitconfig stand-in, which holds the event and the command (as install.sh and apply-user.sh leave it); a git without that is a finding
+    printf '[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n' "$T/root" > "$T/etc-gitconfig"; printf '[include]\n\tpath = %s/etc-gitconfig\n' "$T" > "$T/sys2"
     # a git that ignores this Mac's real /etc/gitconfig (the installed hook sets hook.ggscan.command there since 3 Dec)
-    printf '#!/bin/sh\nGIT_CONFIG_SYSTEM="%s/sys1" exec /usr/bin/git "$@"\n' "$T" > "$T/bin/git1"; chmod 755 "$T/bin/git1"; : > "$T/sys1"
+    printf '#!/bin/sh\nGIT_CONFIG_SYSTEM="%s/sys1" exec /usr/bin/git "$@"\n' "$T" > "$T/bin/git1"; chmod 755 "$T/bin/git1"; : > "$T/sys1"; printf '[include]\n\tpath = %s/etc-gitconfig\n' "$T" > "$T/sys1"
     : > "$T/posts"
     LSHELL= LCOUNT=5 L_KEY0=core.hooksPath L_VAL0=$T/root L_KEY1=hook.ggscan.command L_VAL1=$T/root/ggshield-prepush-scan L_KEY2=hook.ggscan.event L_VAL2=pre-push L_KEY3=hook.ggscan.enabled L_VAL3=true L_KEY4=hook.pre-push.enabled L_VAL4=true TOUT= TZ1= TZ2= UOWN= LPARAMS= LGLOBAL= LXDG= LHOME= MAN= TOOLD= LDEV= LGEP= LGSC= LHP= LSCF= LPNU= LXN=
 }
@@ -106,8 +108,8 @@ echo "# b" >> "$T/root/ggshield-hookchain.sh"; run >/dev/null; chk "$(posts)" 2 
 alarm "no timeout binary" 'TOUT=/nonexistent/timeout' 'no /nonexistent/timeout'
 # (c) every git that exists
 # round 9: enabled=false in a user-readable system config is outvoted by the forced hook.ggscan.enabled=true: clean (a repo's own file is the same case)
-fresh; printf "[hook \"ggscan\"]\n\tenabled = false\n" > "$T/sys2"; rc=$(run); chk "$rc" 0 "round 9: hook.ggscan.enabled=false in the second git's system config: outvoted by the forced true, clean"
-alarm "second git's system config points the hook elsewhere" 'printf "[hook \"ggscan\"]\n\tcommand = /bin/true\n" > "$T/sys2"' 'git2: hook.ggscan.command differs'
+alarm "round 30 (was a clean row in round 9): hook.ggscan.enabled=false in the second git's system config, outvoted by the forced true but flagged" 'printf "[hook \"ggscan\"]\n\tenabled = false\n" >> "$T/sys2"' 'git2: .*sets hook.ggscan.enabled to false'
+alarm "second git's system config points the hook elsewhere" 'printf "[hook \"ggscan\"]\n\tcommand = /bin/true\n" >> "$T/sys2"' 'git2: hook.ggscan.command differs'
 # ---- the pin: no manifest, and the alert behaviour
 fresh; rc=$(cd / && GGDRIFT_MANIFEST="$T/none" GGDRIFT_TEST=1 GGDRIFT_ROOT="$T/root" GGDRIFT_STATE="$T/state" GGDRIFT_QD="$T/bin/qd" GGDRIFT_PLIST="$T/home/hookspath.plist" GGDRIFT_HOME="$T/home" GGDRIFT_L_GIT_CONFIG_COUNT=1 GGDRIFT_L_GIT_CONFIG_KEY_0=core.hooksPath GGDRIFT_L_GIT_CONFIG_VALUE_0="$T/root" /usr/bin/timeout 120 sh "$SCRIPT" --test </dev/null > "$T/out" 2>&1; echo $?)
 chk "$rc" 3 "no manifest: rc 3 (round 3: the self-check refuses)"; grep -q 'REFUSED to run: no pin file' "$T/out"; chk $? 0 "no manifest: says it refused"
@@ -274,7 +276,7 @@ alarm "alias naming hook.ggscan" 'ali "zzhk = config hook.ggscan.enabled false"'
 ali_ml() { printf '[alias]\n\tzzml = push \\\n\t\t--no-verify\n' >> "$T/home/.gitconfig"; }
 alarm "alias whose second line carries the option" 'ali_ml' 'alias alias.…zzml'
 alarm "alias in an included file" 'printf "[alias]\n\tzzinc = push --no-verify\n" > "$T/home/inc1.inc"; inc "$T/home/inc1.inc"' 'inc1.inc defines the git alias alias.…zzinc'
-alarm "alias in the second git's system config" 'printf "[alias]\n\tzzsys = !x\n" > "$T/sys2"' 'git2: .*alias alias.…zzsys'
+alarm "alias in the second git's system config" 'printf "[alias]\n\tzzsys = !x\n" >> "$T/sys2"' 'git2: .*alias alias.…zzsys'
 alarm "alias value with a credential is not shown" 'ali "zzsec = !curl -H FAKE_ALIAS_SECRET x"' 'alias alias.…zzsec'
 nosecret FAKE_ALIAS_SECRET
 fresh; ali "st = status -sb"; ali "lg = log --oneline --graph --decorate"; ali "co = checkout"; rc=$(run); chk "$rc" 0 "ordinary aliases: clean"
@@ -350,7 +352,7 @@ grep -q "forces hook.ggscan.command 0 times" "$T/out"; chk $? 0 "round 8: launch
 alarm "round 8: .zshenv with COUNT 1 (core.hooksPath only)" 'printf "_ggh=\"%s\"\nexport GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=%s\n" "$T/root" "$T/root" > "$T/home/.zshenv"' 'hook.ggscan.command is not forced to exactly'
 alarm "round 8: launchd COUNT 3 (only three forced)" 'LCOUNT=3' "COUNT is 3, not 5"
 alarm "round 8: an extra copy in ~/.gitconfig (user-owned)" 'printf "[hook \"ggscan\"]\n\tcommand = %s/ggshield-prepush-scan\n" "$T/root" >> "$T/home/.gitconfig"; UOWN=$T/home/.gitconfig' 'is set in a user-owned file .*/home/.gitconfig (value not shown)'
-alarm "round 8: a copy in Homebrew's system gitconfig (user-owned)" 'printf "[hook \"ggscan\"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n" "$T/root" > "$T/sys2"; UOWN=$T/sys2' 'git2: hook.ggscan.command is set in a user-owned file .*/sys2 (value not shown)'
+alarm "round 8: a copy in Homebrew's system gitconfig (user-owned)" 'printf "[hook \"ggscan\"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n" "$T/root" >> "$T/sys2"; UOWN=$T/sys2' 'git2: hook.ggscan.command is set in a user-owned file .*/sys2 (value not shown)'
 alarm "round 8: a wrong path in launchd's VALUE_1" 'L_VAL1=/Users/x/evil-scan' 'KEY_1 is hook.ggscan.command, value is not'
 grep -q 'hook.ggscan.command differs' "$T/out"; chk $? 0 "round 8: wrong VALUE_1: git reads the wrong value too (differs)"
 grep -q '/Users/x/evil-scan' "$T/out" "$T/state/drift"; chk $? 1 "round 8: wrong VALUE_1: the wrong path is not printed"
@@ -466,5 +468,27 @@ alarm "round 29: the same block in an include of ANY OTHER file" 'etcblock > "$T
 alarm "round 29: the included /etc/gitconfig is user-owned" 'etcblock > "$T/etc-gitconfig"; printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"; UOWN=$T/etc-gitconfig' 'git2: the included file .*etc-gitconfig sets hook.ggscan'
 alarm "round 29: the included /etc/gitconfig also disables the hook" 'etcblock > "$T/etc-gitconfig"; printf "\tenabled = false\n" >> "$T/etc-gitconfig"; printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"' 'git2: the root-owned included file .*etc-gitconfig sets hook.ggscan.\* other than the event and the command'
 alarm "round 29: the included /etc/gitconfig sets core.hooksPath" 'etcblock > "$T/etc-gitconfig"; printf "[core]\n\thooksPath = /evil\n" >> "$T/etc-gitconfig"; printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"' 'git2: the root-owned included file .*etc-gitconfig sets hook.ggscan.\* other than the event and the command, or core.hooksPath'
-alarm "round 29: the include of /etc/gitconfig is missing its file" 'printf "[include]\n\tpath = %s/etc-gitconfig\n" "$T" > "$T/sys2"' 'etc-gitconfig is missing or unreadable'
+alarm "round 29: the include of /etc/gitconfig is missing its file" 'rm -f "$T/etc-gitconfig"' 'etc-gitconfig is missing or unreadable'
+# ---- round 30 (10 Dec 2026, security's FIX_THEN_SHIP on round 29)
+# Fix 1: with no forced environment and no home, EACH listed git reads hook.ggscan.event and .command exactly once, from the root-owned /etc/gitconfig
+NOENV='with no forced environment and no home, hook.ggscan.'
+alarm "round 30: Homebrew-type git whose system config has no include of /etc/gitconfig" ': > "$T/sys2"' "git2: ${NOENV}event does not come exactly once"
+alarm "round 30: ... the same git, the command" ': > "$T/sys2"' "git2: ${NOENV}command does not come exactly once"
+alarm "round 30: the first git loses its include too" ': > "$T/sys1"' "git1: ${NOENV}event does not come exactly once"
+alarm "round 30: /etc/gitconfig with no block (the included file holds no key)" 'printf "[credential]\n\thelper = osxkeychain\n" > "$T/etc-gitconfig"' 'git2: the included file .*etc-gitconfig holds neither hook.ggscan.event nor hook.ggscan.command'
+alarm "round 30: ... and each git reads no event from it" 'printf "[credential]\n\thelper = osxkeychain\n" > "$T/etc-gitconfig"' "git1: ${NOENV}event does not come exactly once"
+alarm "round 30: /etc/gitconfig with the event but no command" 'printf "[hook \"ggscan\"]\n\tevent = pre-push\n" > "$T/etc-gitconfig"' "git2: ${NOENV}command does not come exactly once"
+alarm "round 30: /etc/gitconfig with the block twice" 'etcblock >> "$T/etc-gitconfig"' "git2: ${NOENV}event does not come exactly once"
+alarm "round 30: /etc/gitconfig whose event is not pre-push" 'sed -i "" "s/event = pre-push/event = pre-commit/" "$T/etc-gitconfig"' "git2: ${NOENV}event does not come exactly once"
+alarm "round 30: the git's system config names /etc/gitconfig, user-owned" 'UOWN=$T/etc-gitconfig' "git2: ${NOENV}event does not come exactly once"
+fresh; rc=$(run); chk "$rc" 0 "round 30: the baseline (both gits include the root-owned /etc/gitconfig stand-in): clean"
+# Fix 2: a switch-off key in a file git reads (global, system, included) is a finding; the forced environment outvotes it, but the file is flagged
+alarm "round 30: hook.pre-push.enabled=false in the global ~/.gitconfig" 'printf "[hook \"pre-push\"]\n\tenabled = false\n" >> "$T/home/.gitconfig"' 'hook.pre-push.\* key'
+alarm "round 30: hook.pre-push.enabled=false in the second git's system config" 'printf "[hook \"pre-push\"]\n\tenabled = false\n" >> "$T/sys2"' 'git2: .*sys2 sets a hook.pre-push.\* key'
+alarm "round 30: any other hook.pre-push.* key (here .command) in the global file" 'printf "[hook \"pre-push\"]\n\tcommand = /bin/true\n" >> "$T/home/.gitconfig"' 'hook.pre-push.\* key'
+alarm "round 30: hook.pre-push.enabled=false in the root-owned /etc/gitconfig itself" 'printf "[hook \"pre-push\"]\n\tenabled = false\n" >> "$T/etc-gitconfig"' 'etc-gitconfig sets a hook.pre-push.\* key'
+alarm "round 30: hook.ggscan.enabled=false in the global ~/.gitconfig" 'printf "[hook \"ggscan\"]\n\tenabled = false\n" >> "$T/home/.gitconfig"' 'sets hook.ggscan.enabled to false'
+alarm "round 30: hook.ggscan.enabled=no (git reads it as false)" 'printf "[hook \"ggscan\"]\n\tenabled = no\n" >> "$T/home/.gitconfig"' 'sets hook.ggscan.enabled to false'
+alarm "round 30: hook.ggscan.enabled=maybe (not a boolean)" 'printf "[hook \"ggscan\"]\n\tenabled = maybe\n" >> "$T/home/.gitconfig"' 'hook.ggscan.enabled to something git cannot read'
+fresh; printf '[hook "ggscan"]\n\tenabled = true\n' >> "$T/home/.gitconfig"; rc=$(run); chk "$rc" 0 "round 30: hook.ggscan.enabled=true in the global file: clean"
 echo "== $ok PASS, $bad FAIL"; [ "$bad" -eq 0 ]

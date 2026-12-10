@@ -75,9 +75,10 @@ if [ "$CMDONLY" -eq 1 ]; then
         echo "undo-user.sh: could not write hook.ggscan.command to $GITCONF; hook.ggscan.event is already written there and stays (an event alone aborts a push to a file:// or path remote): remove it with: git config --file $GITCONF --unset-all hook.ggscan.event, or run this again" >&2; exit 1; }
     for g in $SYSGITS; do
         [ -x "$g" ] || continue
-        rm_include "$g"
+        # round 30: the keys first, the include last, so a git is never left with neither (a failed write keeps the include)
         if env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.event pre-push &&
            env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$g" config --system --replace-all hook.ggscan.command "$PREFIX/ggshield-prepush-scan"; then
+            rm_include "$g"
             echo "undo-user.sh: hook.ggscan.command and hook.ggscan.event put back in the system config of $g"
         else
             echo "undo-user.sh: could not put hook.ggscan.command back in the system config of $g (hook.ggscan.event may already be written there, alone: remove it with $g config --system --unset-all hook.ggscan.event, or run this again)" >&2; CFAIL=1
