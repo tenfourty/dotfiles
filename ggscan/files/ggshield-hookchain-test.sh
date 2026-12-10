@@ -302,7 +302,10 @@ if [ "$rc" -ne 0 ]; then ok "14 scrubbed KEY_0: git refuses the push (rc $rc)"; 
 eq "14 scrubbed KEY_0: secret not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"
 if [ -n "${ZSHENV_GUARD:-}" ] && [ -f "$ZSHENV_GUARD" ]; then
     # round 3: the guard names the folder under test (install.sh pointed its _ggh line at it); the rows below push through the TEST COPY, so the copy points at that
-    sed "s|^_ggh=.*|_ggh=\"$HK\"|" "$ZSHENV_GUARD" > "$RZ/.zshenv"
+    sed -e "s|^_ggh=.*|_ggh=\"$HK\"|" -e "s|^_ggr=.*|_ggr=\"$HK\"|" -e "s|^_ggp=.*|_ggp=\"$HK/ggshield-prepush-scan\"|" "$ZSHENV_GUARD" > "$RZ/.zshenv"
+    # T14 (10 Dec 2026): the guard under test must set its own folder and scan path (an extraction that drops _ggr/_ggu sent every push to hook.noscanner)
+    gdef=defined; for v in _ggr _ggu; do grep -q "\$$v" "$ZSHENV_GUARD" && ! grep -q "^$v=" "$ZSHENV_GUARD" && gdef="$v used but never set"; done
+    eq "14 zshenv guard: every folder variable the extracted guard reads (_ggr, _ggu) is set in it" defined "$gdef"
     : > "$SCANLOG"; env -i PATH="$PATH" HOME="$ROOT/nohome" ZDOTDIR="$RZ" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 SCANLOG="$SCANLOG" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="$HK" zsh -c 'cd "$1" && git push -q origin main </dev/null 2>&1' _ "$W"; rc=$?
     eq "14 scrubbed KEY_0 + zshenv guard: secret push refused rc" 1 $rc; eq "14 scrubbed KEY_0 + zshenv guard: not landed" no "$(unset GIT_CONFIG_COUNT GIT_CONFIG_VALUE_0; pushed)"; eq "14 scrubbed KEY_0 + zshenv guard: scanned exactly once" 1 "$(nscans)"

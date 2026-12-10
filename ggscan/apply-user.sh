@@ -176,7 +176,9 @@ $GC --replace-all hook.ggscan.event pre-push || exit 1
 $GC --unset-all hook.ggscan.command; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || { echo "apply-user.sh: could not remove hook.ggscan.command from $GITCONF (git config exit $rc)" >&2; exit 1; }
 
 if [ -n "$RENDER" ]; then
-    awk '/^_ggh=/ {p=1} p {print} /^unset _ggh / {p=0}' "$ZSHENV" > "$RENDER/zshenv-guard.r7"
+    # the 3 Dec form sets _ggr and _ggu on the two lines before _ggh=: start there, or the guard alone would read them unset (T14, 10 Dec 2026)
+    START='^_ggh='; grep -q '^_ggr=' "$ZSHENV" && START='^_ggr='
+    awk -v start="$START" '$0 ~ start && !p {p=1} p {print} /^unset _ggh / {p=0}' "$ZSHENV" > "$RENDER/zshenv-guard.r7"
     echo "rendered into $RENDER (nothing live was changed)"
     exit 0
 fi
