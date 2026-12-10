@@ -95,4 +95,6 @@ Library
 .local/bin/claude-accounts
 .config/claude-accounts
 .local/state/claude-accounts
+# GitGuardian vault CA-bundle workaround, sourced by ~/.zshrc and ~/.zprofile on the Mac.
+.local/share/gg-ca-dedupe.sh
 {{- end }}
