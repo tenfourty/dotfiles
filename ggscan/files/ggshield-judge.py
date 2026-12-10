@@ -351,14 +351,6 @@ def kinds(lines):
     return ", ".join(found[:8]) if found else "none named"
 
 
-def range_text(parts):
-    """The range as it is told in a message: the pushed tip(s) and a COUNT of the remote's commits it leaves out, never the ^<sha> list
-    (a push to a remote with thousands of refs printed thousands of shas to stderr, 10 Dec 2026, runcove-0cn27.256.8)."""
-    tips = [p for p in parts if not p.startswith("^")]
-    n = len(parts) - len(tips)
-    return " ".join(tips) + (f" ({n} remote commit(s) excluded)" if n else "")
-
-
 def judge(rng, cmd):
     for a in cmd[1:]:
         if a in REFUSED_OPTIONS or any(a.startswith(o + "=") for o in REFUSED_OPTIONS if o.startswith("--")):
@@ -366,7 +358,6 @@ def judge(rng, cmd):
     parts = rng.split()
     if not parts or any(p.startswith("-") and not p.startswith("^") for p in parts):
         raise Incomplete("the range is empty or holds an option")
-    shown = range_text(parts)
     try:
         rl = subprocess.run(["git", "rev-list", *parts, "--"], stdin=subprocess.DEVNULL, capture_output=True)
     except OSError as e:
@@ -446,7 +437,7 @@ def judge(rng, cmd):
             problems.append("ggshield's JSON lists a file with no incidents list or no whole count beside it")
             incidents = 1
     if returncode != 1 and not problems and not incidents:
-        say(f"{len(want)} commit(s) of {shown} scanned, no secrets found")
+        say(f"{len(want)} commit(s) of {rng} scanned, no secrets found")
         return 0
     for pr in problems:
         say(pr)
@@ -456,16 +447,16 @@ def judge(rng, cmd):
     for f in found:
         say(f"a secret: {f}")
     if returncode == 1 and not problems and found:
-        say(f"{len(found)} incident(s) found in the {len(want)} commit(s) of {shown}")
+        say(f"{len(found)} incident(s) found in the {len(want)} commit(s) of {rng}")
         return 1
     if incidents:
-        say(f"{len(found) or 'an'} incident(s) shown in a scan of {shown} that was not complete or not clean "
+        say(f"{len(found) or 'an'} incident(s) shown in a scan of {rng} that was not complete or not clean "
             f"(ggshield exited {returncode}): a finding, not run again")
         return 3
     if returncode == 1:
-        raise Unread(f"ggshield exited 1 (it found problems) but the judge could not read a finding in {shown}: "
+        raise Unread(f"ggshield exited 1 (it found problems) but the judge could not read a finding in {rng}: "
                      f"a finding, not run again")
-    raise (Skipped if skipped else Incomplete)(f"the {len(want)} commit(s) of {shown} were not all scanned")
+    raise (Skipped if skipped else Incomplete)(f"the {len(want)} commit(s) of {rng} were not all scanned")
 
 
 # ggshield 1.56.1 sends no document for a path matching one of these or one of the config's ignored_paths

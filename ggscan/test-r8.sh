@@ -32,16 +32,19 @@ copytree() { # NAME -> $A : a fresh user-writable copy of the tree (what Jeremy'
     A=$W/$1; mkdir -p "$A"; cp -Rp "$TREE/files" "$TREE/install.sh" "$TREE/apply-user.sh" "$TREE/uninstall.sh" "$TREE/undo-user.sh" "$TREE/r6" "$A/"
     for f in bootstrap.txt make-command.sh attacker.py; do [ -f "$TREE/$f" ] && cp -p "$TREE/$f" "$A/"; done
 }
+# round 28: every scratch install runs under `timeout -k 10 $ITO` (seconds; a full install takes about 135 s), so a stuck one is killed and its row FAILS (rc 124) instead of hanging the suite
+ITO=${ITO:-400}
+tmo() { [ "$1" -ne 124 ] || echo "     install TIMED OUT after ${ITO}s and was killed (rc 124): its row fails"; return 0; }
 ONLY=${ONLY:-}   # e.g. ONLY="2c 2d" runs just those sections (each install takes about a minute)
-want() { [ -z "$ONLY" ] || case " $ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+want() { if [ -z "$ONLY" ] || case " $ONLY " in *" $1 "*) true ;; *) false ;; esac; then echo "== row $1 start ($(date +%H:%M:%S))"; return 0; fi; return 1; }
 sha() { shasum -a 256 < "$1" | cut -d' ' -f1; }
 # how the tree is started (test mode, as the user): r7 = `sh install.sh`; r8 = the inline command's text (bootstrap.txt), without the sudo
 start() { # NAME EXTRA-ARGS... : sets OUT, RC ; uses $A $H $P
     local log=$W/$1.log; shift
     if [ "$V" = r8 ]; then
-        env HOME="$H" timeout 900 /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" "$@" >"$log" 2>&1 </dev/null; RC=$?
+        env HOME="$H" timeout -k 10 "$ITO" /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" "$@" >"$log" 2>&1 </dev/null; RC=$?; tmo "$RC"
     else
-        env HOME="$H" timeout 900 /bin/sh "$A/install.sh" --prefix "$P" "$@" >"$log" 2>&1 </dev/null; RC=$?
+        env HOME="$H" timeout -k 10 "$ITO" /bin/sh "$A/install.sh" --prefix "$P" "$@" >"$log" 2>&1 </dev/null; RC=$?; tmo "$RC"
     fi
     OUT=$(cat "$log")
 }
@@ -53,9 +56,9 @@ python3 -I "$SRC/attacker.py" "$LOG" '== tests against the staged folder' "$A/in
 APID=$!
 # the victim writes its log where the attacker watches
 if [ "$V" = r8 ]; then
-    env HOME="$H" timeout 900 /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" >"$LOG" 2>&1 </dev/null; RC=$?
+    env HOME="$H" timeout -k 10 "$ITO" /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" >"$LOG" 2>&1 </dev/null; RC=$?; tmo "$RC"
 else
-    env HOME="$H" timeout 900 /bin/sh "$A/install.sh" --prefix "$P" >"$LOG" 2>&1 </dev/null; RC=$?
+    env HOME="$H" timeout -k 10 "$ITO" /bin/sh "$A/install.sh" --prefix "$P" >"$LOG" 2>&1 </dev/null; RC=$?; tmo "$RC"
 fi
 sleep 1; kill $APID 2>/dev/null; wait $APID 2>/dev/null
 echo "     2a attacker: $(cat "$W/attacker.out"); victim rc=$RC; victim finished: $(grep -c 'install.sh: done' "$LOG")"
@@ -85,7 +88,7 @@ else
     LINE=$(sh "$TREE/make-command.sh" "$TREE" | sed -n '2p')
     case $LINE in "/usr/bin/sudo /bin/sh -c 'PATH=/usr/bin:/bin:/usr/sbin:/sbin; unset ENV BASH_ENV CDPATH; "*) ok "3a (r8) the command line starts /usr/bin/sudo /bin/sh -c and the inline text sets its own PATH first" ;; *) bad "3a (r8) the command line does not start as expected: ${LINE:0:150}" ;; esac
     mkhome h3a; copytree t3a; P=$W/p3a/ggshield-git-hooks; mkdir -p "$W/p3a"
-    env PATH="$FAKE:/usr/bin:/bin" BASH_ENV="$FAKE/cat" ENV="$FAKE/cat" CDPATH="$FAKE:$W" HOME="$H" timeout 900 /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" >"$W/3a.log" 2>&1 </dev/null; RC=$?
+    env PATH="$FAKE:/usr/bin:/bin" BASH_ENV="$FAKE/cat" ENV="$FAKE/cat" CDPATH="$FAKE:$W" HOME="$H" timeout -k 10 "$ITO" /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" >"$W/3a.log" 2>&1 </dev/null; RC=$?; tmo "$RC"
     ran=$(ls "$W/marks" | tr '\n' ' ')
     if [ -z "$ran" ] && [ "$RC" -eq 0 ] && grep -q 'install.sh: done' "$W/3a.log"; then ok "3a (r8) hostile PATH (fake shasum, sh, mktemp, cp ...), ENV, BASH_ENV, CDPATH: no fake ran, install finished"; else bad "3a (r8) fakes ran [$ran] or the install failed (rc=$RC)"; tail -5 "$W/3a.log"; fi
 fi
@@ -129,7 +132,7 @@ if want 2c; then
 mkhome h2c; copytree t2c; P=$W/p2c/ggshield-git-hooks; mkdir -p "$W/p2c"; LOG2=$W/race2.log; : > "$LOG2"; GOOD=$(sha "$A/files/pre-push")
 ( for i in $(seq 1 6000); do grep -q '== tests against the staged folder' "$LOG2" && { echo '# evil' >> "$A/files/pre-push"; echo 'touch '"$W"'/MARK-2c' >> "$A/files/ggshield-prepush-scan"; exit 0; }; sleep 0.05; done ) &
 CPID=$!
-env HOME="$H" timeout 900 /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" >"$LOG2" 2>&1 </dev/null; RC=$?; wait $CPID
+env HOME="$H" timeout -k 10 "$ITO" /bin/sh -c "$(cat "$A/bootstrap.txt")" sh "$A" install.sh "$(sha "$A/install.sh")" --prefix "$P" >"$LOG2" 2>&1 </dev/null; RC=$?; tmo "$RC"; wait $CPID
 if [ "$RC" -eq 0 ] && [ "$(sha "$P/pre-push")" = "$GOOD" ] && [ "$(sha "$A/files/pre-push")" != "$GOOD" ]; then ok "2c the source tree changed during the run; the installed pre-push is still the checked bytes"; else bad "2c installed pre-push differs or the run failed (rc=$RC)"; fi
 fi
 if want 2d; then

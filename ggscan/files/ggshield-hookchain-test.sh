@@ -6,6 +6,8 @@
 HK=${1:-$(cd "$(dirname "$0")" && pwd -P)}
 HK=$(cd "$HK" && pwd -P) || exit 2
 # round 26: the rows set their own GIT_CONFIG_COUNT/KEY_0/VALUE_0, so the caller's forced entries (an ordinary shell here exports KEY_1..4) must not leak in
+# (an unset, not an `env -i` re-exec: install.sh passes ZSHENV_GUARD through to this script, and a re-exec with a clean environment would drop it, so the guard rows would be skipped)
+# Global and system git config need no unset: the export of GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM=1 below runs before any row, and every later row sets its own.
 for _v in $(env | grep -oE '^GIT_CONFIG_(COUNT|PARAMETERS|KEY_[0-9]+|VALUE_[0-9]+)='); do unset "${_v%=}"; done
 unset _v
 ROOT=/tmp/qd-scratch/hookspath/run-$$-$(date +%H%M%S)
