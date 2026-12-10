@@ -59,12 +59,13 @@ logged() { grep -q -- "$2" "$W/logs/$1.log" 2>/dev/null; }
 kept() { [ "$RC" -eq 0 ] && logged "$1" '^https_proxy_set'; }
 dropped() { [ "$RC" -eq 0 ] && logged "$1" '^https_proxy_unset'; }
 VAULT='http://gitguardian:TOK123abc@127.0.0.1:54321'
+scan K5 HTTPS_PROXY=http://gitguardian:Tk-1.a_b~Z@127.0.0.1:54321; row K5-TOKEN-CHARS green-both "a token of letters, digits and . _ ~ - is kept" kept K5
 scan K1 HTTPS_PROXY="$VAULT";            row K1-VAULT-FORM red-on-old "HTTPS_PROXY in the vault form reaches ggshield (set, value not logged)" kept K1
 scan K2 HTTPS_PROXY="$VAULT/";           row K2-TRAILING-SLASH red-on-old "one trailing slash is kept" kept K2
 scan K3 https_proxy="$VAULT";            row K3-LOWERCASE-ONLY red-on-old "lowercase https_proxy alone, vault form, arrives as HTTPS_PROXY" kept K3
 scan K4 HTTPS_PROXY="$VAULT" https_proxy=http://evil.example:1; row K4-UPPER-WINS green-both "valid HTTPS_PROXY with another lowercase value: kept (HTTPS_PROXY is the one taken)" kept K4
 n=0
-rej() { n=$((n+1)); scan "D$n" "$1"; row "D$n-REJECT" green-both "dropped: $2" dropped "D$n"; }
+rej() { n=$((n+1)); scan "D$n" "$1"; row "D$n-REJECT" "${3:-green-both}" "dropped: $2" dropped "D$n"; }
 rej HTTPS_PROXY=http://gitguardian:T@evil.example:1234 "another host"
 rej HTTPS_PROXY=http://gitguardian:T@localhost:1234 "localhost"
 rej HTTPS_PROXY=http://gitguardian:T@[::1]:1234 "::1"
@@ -87,6 +88,9 @@ rej HTTPS_PROXY=http://gitguardian:T@127.0.0.1: "empty port"
 rej HTTPS_PROXY=http://gitguardian:T@127.0.0.1:123456 "six-digit port"
 rej HTTPS_PROXY=http://gitguardian:T@127.0.0.1:12a4 "non-digit port"
 rej HTTPS_PROXY= "empty value"
+rej HTTPS_PROXY='http://gitguardian:T#K@127.0.0.1:1234' "# in the token (round 30: the token is [A-Za-z0-9._~-] only)" red-on-old
+rej HTTPS_PROXY='http://gitguardian:T%40K@127.0.0.1:1234' "% in the token (round 30)" red-on-old
+rej HTTPS_PROXY='http://gitguardian:T!K@127.0.0.1:1234' "! in the token (round 30)" red-on-old
 rej HTTP_PROXY="$VAULT" "HTTP_PROXY (not HTTPS_PROXY) in vault form"
 rej ALL_PROXY="$VAULT" "ALL_PROXY in vault form"
 scan D_PREC HTTPS_PROXY=http://evil.example:1 https_proxy="$VAULT"

@@ -88,7 +88,7 @@ unset GIT_EXEC_PATH
 # Round 25 (10 Dec 2026): ggshield's stored key is a GitGuardian vault reference, and the vault's local HTTPS proxy fills in the value, so a ggshield
 # started without that proxy sends the bare reference and fails ("Invalid GitGuardian API key"). _ggshield_vault_proxy therefore lets ONE proxy value
 # through, as HTTPS_PROXY only: the vault's local form, exactly `http://gitguardian:TOKEN@127.0.0.1:PORT` (optional single trailing `/`; TOKEN one or
-# more characters without @ / : or whitespace; PORT 1 to 5 digits), taken from HTTPS_PROXY, else https_proxy when HTTPS_PROXY is unset. Any other
+# more characters of A-Z a-z 0-9 . _ ~ - (round 30; before it: any but @ / : or whitespace); PORT 1 to 5 digits), taken from HTTPS_PROXY, else https_proxy when HTTPS_PROXY is unset. Any other
 # value (another host or user, localhost, ::1, a path, a query, a second @, a second proxy) passes nothing, as before round 25. No CA variable
 # (REQUESTS_CA_BUNDLE, SSL_CERT_FILE, CURL_CA_BUNDLE), no NO_PROXY, ALL_PROXY or HTTP_PROXY is ever passed: TLS is still checked against the system
 # store, so a fake local proxy cannot answer "clean" without a certificate the system trusts. The value carries a token: it is never printed.
@@ -106,6 +106,8 @@ _ggshield_vault_proxy() {
     _vp_port=${_vp_r#*@127.0.0.1:}
     [ "$_vp_port" != "$_vp_r" ] && [ -n "$_vp_tok" ] || return 1
     case $_vp_tok in *[/:@]* | *" "* | *"$_vp_t"* | *"$_vp_nl"*) return 1 ;; esac
+    # round 30 (security): TOKEN is only letters, digits and . _ ~ - (closes the # ? % cases a URL parser reads differently)
+    case $_vp_tok in *[!A-Za-z0-9._~-]*) return 1 ;; esac
     [ "$_vp_tok@127.0.0.1:$_vp_port" = "$_vp_r" ] || return 1
     case $_vp_port in '' | *[!0-9]*) return 1 ;; esac
     [ "${#_vp_port}" -le 5 ] || return 1
@@ -298,7 +300,21 @@ if [ -n "${2:-}" ]; then
         exit 1
     fi
     # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).
-if ! _ggshield_ls=$(GIT_TERMINAL_PROMPT=0 "$_ggshield_py" -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git -c core.sshCommand=ssh -c ssh.variant=ssh -c http.proxy= -c http.sslVerify=true -c protocol.ext.allow=never ls-remote --refs -- "$2" </dev/null); then
+    # Round 30 (10 Dec 2026, security's conditions): an https:// remote whose credential helper hands git a vault REFERENCE is listed through the vault's proxy
+    # (the same exactly-matched value as round 25, validated above), given to this one child as HTTPS_PROXY only. HTTP_PROXY, ALL_PROXY, NO_PROXY and every other
+    # proxy variable (any case) were dropped at the top of this file, so NO_PROXY cannot make the listing go direct. `-c http.proxy=` (empty) is then NOT passed
+    # for that listing: git hands an empty http.proxy to curl as CURLOPT_PROXY "", which switches the environment's proxy off; the transport check above has
+    # already refused every http.* / remote.*.proxy key at any scope, so nothing else can set one. TLS is unchanged (http.sslVerify=true, the system trust store,
+    # no CA variable). ssh, file:// and path remotes, and an https URL with no vault proxy, are listed exactly as before. The value is never printed.
+    _ggshield_lslist() { # URL [extra git -c arguments]
+        _ggshield_lsu=$1; shift
+        GIT_TERMINAL_PROMPT=0 "$_ggshield_py" -I -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[2:],stdin=subprocess.DEVNULL,timeout=float(sys.argv[1])).returncode)' 60 git -c core.sshCommand=ssh -c ssh.variant=ssh "$@" -c http.sslVerify=true -c protocol.ext.allow=never ls-remote --refs -- "$_ggshield_lsu" </dev/null
+    }
+    _ggshield_lsvp=
+    case $2 in https://*) _ggshield_lsvp=$_ggshield_vp ;; esac
+    if [ -n "$_ggshield_lsvp" ]; then _ggshield_ls=$(HTTPS_PROXY=$_ggshield_lsvp; export HTTPS_PROXY; _ggshield_lslist "$2"); _ggshield_lsrc=$?
+    else _ggshield_ls=$(_ggshield_lslist "$2" -c http.proxy=); _ggshield_lsrc=$?; fi
+    if [ "$_ggshield_lsrc" -ne 0 ]; then
         echo "ggshield: cannot list the refs of the remote ($(_ggshield_urlshow "$2")), so the push is refused" >&2
         exit 1
     fi
