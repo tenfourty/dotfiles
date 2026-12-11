@@ -140,8 +140,12 @@ done
 mkhome w1; git config --file "$SG" hook.pre-push.enabled false; git config --file "$H/.gitconfig" hook.ggscan.enabled false
 apply w1; RC=$?
 row W-APPLY-WARNS red-on-old "apply-user.sh (rc $RC) warns about hook.pre-push.enabled=false in the system file and hook.ggscan.enabled=false in ~/.gitconfig" bash -c '[ "$1" -eq 0 ] && grep -q "WARNING: the system config of .* sets a hook.pre-push" "$2" && grep -q "WARNING: .*/.gitconfig sets hook.ggscan.enabled to false" "$2"' _ "$RC" "$W/w1.log"
+# round 31: an empty (or other) hook.ggscan.event: in ~/.gitconfig apply-user.sh already removes it (--unset-all, as for any event or command there), in the XDG file it only warns [red-on-old]
+mkhome w3; printf '[hook "ggscan"]\n\tevent =\n' >> "$H/.gitconfig"; mkdir -p "$H/.config/git"; printf '[hook "ggscan"]\n\tevent = pre-commit\n' > "$H/.config/git/config"
+apply w3; RC=$?
+row W-APPLY-EVENT red-on-old "apply-user.sh (rc $RC) warns about an extra hook.ggscan.event in the XDG config, and ~/.gitconfig's empty one is gone" bash -c '[ "$1" -eq 0 ] && grep -q "WARNING: .*/.config/git/config sets hook.ggscan.event to an empty" "$2" && ! git config --file "$3" --get-all hook.ggscan.event >/dev/null 2>&1' _ "$RC" "$W/w3.log" "$H/.gitconfig"
 mkhome w2; apply w2; RC=$?
-row W-APPLY-QUIET green-both "apply-user.sh on a clean home (rc $RC) warns about neither key" bash -c '[ "$1" -eq 0 ] && ! grep -q "sets a hook.pre-push\|enabled to false" "$2"' _ "$RC" "$W/w2.log"
+row W-APPLY-QUIET green-both "apply-user.sh on a clean home (rc $RC) warns about neither key" bash -c '[ "$1" -eq 0 ] && ! grep -q "sets a hook.pre-push\|enabled to false\|hook.ggscan.event to" "$2"' _ "$RC" "$W/w2.log"
 
 # ---- G8: --command-only puts the pair back together (from the state the install leaves: neither key in either file)
 mkhome g8; sh "$TREE/undo-user.sh" --prefix "$HD" --home "$H" --no-launchctl --command-only --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" > "$W/g8u.log" 2>&1 </dev/null; RC=$?

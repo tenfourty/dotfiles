@@ -439,6 +439,19 @@ $f"
     1) ;;
     *) d "$gg: $(cap "$f") sets hook.ggscan.enabled to something git cannot read as true or false (exit $rc)" ;;
     esac
+    # round 31 (security's FIX_THEN_SHIP on round 30): an EMPTY hook.ggscan.event resets git's event list for the key (measured 11 Dec 2026, Homebrew git 2.56.1 and Apple Git 2.54.0: with the
+    # event and the command in the system file, an `event =` in ~/.gitconfig makes `git hook list pre-push` say "no hooks found"), and a git with no forced environment then runs no scan. In a
+    # top-level file (global, XDG, system) that is not the root-owned /etc/gitconfig, any hook.ggscan.event value that is not exactly pre-push (empty, or an extra event) is a finding.
+    if [ "$top" -eq 1 ] && [ "$etcok" -eq 0 ]; then
+        gcfg "$gg" config --file "$f" --no-includes --get-all hook.ggscan.event >/dev/null; rc=$?
+        # -z and NUL turned to "|": $(...) would drop a trailing empty value (`event =` last in the file), which is the case to catch
+        [ "$rc" -ne 0 ] || o=$(gcfg "$gg" config --file "$f" --no-includes --get-all -z hook.ggscan.event | tr '\000' '|' | sed 's/pre-push|//g')
+        case $rc in
+        0) [ -z "$o" ] || d "$gg: $(cap "$f") sets hook.ggscan.event to an empty or another value (an empty one switches the config hook off for a git with no forced environment; value not shown)" ;;
+        1) ;;
+        *) d "$gg: git could not read hook.ggscan.event in $(cap "$f") (exit $rc)" ;;
+        esac
+    fi
     if [ "$top" -eq 0 ] && [ "$etcok" -eq 1 ]; then
         o=$(gcfg "$gg" config --file "$f" --no-includes --name-only --get-regexp '^(hook\.ggscan\.|core\.hookspath$)'); rc=$?
         case $rc in

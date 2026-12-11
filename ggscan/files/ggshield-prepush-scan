@@ -117,7 +117,7 @@ _ggshield_vp=$(_ggshield_vault_proxy) || _ggshield_vp=
 # Round 5, F1: the remote listing below is asked over the transport the machine's own config names, not the one the caller's environment names. These
 # variables choose the ssh program, a proxy, the TLS trust or the protocols git may use, so they are dropped from this process (and so from everything it
 # starts); ggshield itself starts under the allowlist further down. The names with `_proxy` in them are curl's (any case).
-for _v in $(env | grep -oE '^(GIT_(SSH|SSH_COMMAND|SSH_VARIANT|PROXY_COMMAND|SSL_[A-Z_]+|ASKPASS|CURL_[A-Z_]+|HTTP_[A-Z_]+|PROXY_SSL_[A-Z_]+|ALLOW_PROTOCOL|PROTOCOL_FROM_USER|NAMESPACE|REDIRECT_STDIN|REDIRECT_STDOUT|REDIRECT_STDERR|FLUSH)|SSH_ASKPASS|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|[A-Za-z]*_[Pp][Rr][Oo][Xx][Yy]|[Pp][Rr][Oo][Xx][Yy])='); do unset "${_v%=}"; done
+for _v in $(env | grep -oE '^(GIT_(SSH|SSH_COMMAND|SSH_VARIANT|PROXY_COMMAND|SSL_[A-Z_]+|ASKPASS|CURL_[A-Z_]+|TRACE_CURL[A-Z_]*|TRACE_REDACT|HTTP_[A-Z_]+|PROXY_SSL_[A-Z_]+|ALLOW_PROTOCOL|PROTOCOL_FROM_USER|NAMESPACE|REDIRECT_STDIN|REDIRECT_STDOUT|REDIRECT_STDERR|FLUSH)|SSH_ASKPASS|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|[A-Za-z]*_[Pp][Rr][Oo][Xx][Yy]|[Pp][Rr][Oo][Xx][Yy])='); do unset "${_v%=}"; done
 unset _v
 
 if ! _ggshield_refs=$(cat); then

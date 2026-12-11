@@ -59,6 +59,8 @@ if "ls-remote" in a and "--refs" in a and "--get-url" not in a and not os.enviro
     match = have and os.environ["HTTPS_PROXY"] == os.environ["SHIMEXPECT"]
     with open(os.environ["SHIMLOG"], "a") as f:
         f.write("ls scheme=%s proxy=%s match=%s emptyc=%s others=%s\n" % (scheme, "yes" if have else "no", "yes" if match else "no", emptyc, others))
+    with open(os.environ["SHIMLOG"], "a") as f:
+        f.write("ls-trace vars=%s\n" % (",".join(sorted(k for k in os.environ if k.startswith("GIT_TRACE"))) or "none"))
     if scheme == "https" and not (match and emptyc == "no"):
         sys.stderr.write("fatal: Authentication failed: Credentials are incorrect\n"); sys.exit(128)
     a[-1] = os.environ["SHIMBARE"]
@@ -79,13 +81,18 @@ def pipe(a, b):
         try: b.shutdown(socket.SHUT_WR)
         except Exception: pass
 def h(c):
+    # like the vault's proxy: the first CONNECT gets a 407 challenge (git lets curl choose the method, so the credential is sent only after it), the second is tunnelled
     buf = b""
-    while b"\r\n\r\n" not in buf:
-        d = c.recv(4096)
-        if not d: return
-        buf += d
-    first = buf.split(b"\r\n")[0].decode()
-    open(LOG, "a").write("%s\n" % first)
+    while True:
+        while b"\r\n\r\n" not in buf:
+            d = c.recv(4096)
+            if not d: return
+            buf += d
+        first = buf.split(b"\r\n")[0].decode()
+        open(LOG, "a").write("%s\n" % first)
+        if b"proxy-authorization:" in buf.lower() or not first.startswith("CONNECT"): break
+        c.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\n\r\n")
+        buf = buf.split(b"\r\n\r\n", 1)[1]
     if not first.startswith("CONNECT"): c.close(); return
     u = socket.create_connection(("127.0.0.1", TLSPORT))
     c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
@@ -162,13 +169,20 @@ row S9-NO-LEAK green-both "the token string is in no output of the scan, no ggsh
 
 # real git (no shim): which proxy setting wins, and that the proxy is reached but a certificate the system does not trust is refused
 scan R1 "$HTTPSURL" SHIMOFF=1 HTTPS_PROXY="$VAULT"
-real_proxied() { [ "$RC" -ne 0 ] && ! ran "$1" && grep -q "^CONNECT forge.test:$TLSPORT " "$W/px.log" && grep -q '^tls-handshake-failed' "$W/tls.log" && ! grep -q '^tls-request' "$W/tls.log"; }
+real_proxied() { [ "$RC" -ne 0 ] && ! ran "$1" && grep -q "^CONNECT forge.test:$TLSPORT " "$W/px.log" && grep -q '^tls-handshake-failed' "$W/tls.log" && ! grep -q '^tls-request [^[:space:]]' "$W/tls.log"; }
 row R1-REAL-PROXY-REACHED-CERT-REFUSED red-on-old "real git: the listing reaches the proxy (CONNECT), the untrusted certificate is refused (handshake fails, no request reaches the server), the push is refused" real_proxied R1
 scan R2 "$HTTPSURL" SHIMOFF=1 HTTPS_PROXY="$VAULT" NO_PROXY=forge.test no_proxy=forge.test
 row R2-REAL-NO_PROXY red-on-old "real git: NO_PROXY naming the forge does not make the listing go direct" real_proxied R2
 scan R3 "$HTTPSURL" SHIMOFF=1 HTTPS_PROXY=http://evil.example:1
 row R3-REAL-NON-VAULT green-both "real git: a non-vault proxy value: no CONNECT anywhere, the listing is direct (cannot resolve forge.test) and the push is refused" \
     bash -c '[ "$1" -ne 0 ] && [ ! -s "$2" ] && [ ! -s "$3" ]' _ "$RC" "$W/px.log" "$W/tls.log"
+# round 31 nit 1: GIT_TRACE_CURL=1 with GIT_TRACE_REDACT=0 makes git print the Proxy-Authorization header (the vault token). Both are dropped for the listing child, like GIT_CURL_*.
+scan T1 "$HTTPSURL" HTTPS_PROXY="$VAULT" GIT_TRACE_CURL=1 GIT_TRACE_REDACT=0 GIT_TRACE_CURL_NO_DATA=1
+row T1-TRACE-VARS-DROPPED red-on-old "the listing child sees no GIT_TRACE_CURL, GIT_TRACE_CURL_NO_DATA or GIT_TRACE_REDACT (and still gets the proxy)" \
+    goes T1 'ls-trace vars=none$'
+scan T2 "$HTTPSURL" SHIMOFF=1 HTTPS_PROXY="$VAULT" GIT_TRACE_CURL=1 GIT_TRACE_REDACT=0
+row T2-REAL-TRACE-NO-AUTH-HEADER red-on-old "real git with GIT_TRACE_CURL=1 GIT_TRACE_REDACT=0: no Proxy-Authorization header in anything the scan prints or logs" \
+    bash -c '! grep -rqi "proxy-authorization" "$1"' _ "$W/logs"
 row R4-NO-LEAK green-both "the token string is in no output of the real-git rows either" leak
 echo "== $V: $pass PASS $fail FAIL"
 [ "$fail" -eq 0 ]

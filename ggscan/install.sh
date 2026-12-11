@@ -63,11 +63,11 @@ l ggshield-hookchain fsmonitor-watchman
 f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-hookchain
 f 4ebae9ef23993bc2d216198bac9e6a0ac3ae43e4ae4b8cb3c26b434aaef2979d x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
-f c694bfbaabb5ee896110cdbe7106e99f6a3655d8294865cbcf5341400506bca6 x ggshield-hooks-drift.sh
+f 1a38cd56ef285239a7141d5bcd17978a0a2061187cd10aee368ca68963156d2a x ggshield-hooks-drift.sh
 f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 23f0b69955d210f75b18c52f586736c723ae96e035e3c2d49fcc73052f87d60a - ggshield-precheck.py
-f 636d508196645a843d48309715670d85495c87705390e574102a9c8ce638f6b0 x ggshield-prepush-scan
+f 6fb91994e22f77f44fea1e39c1b934adf626fcf974f850d9f27f28deec7165dc x ggshield-prepush-scan
 l ggshield-hookchain p4-changelist
 l ggshield-hookchain p4-post-changelist
 l ggshield-hookchain p4-pre-submit
@@ -93,7 +93,7 @@ l ggshield-hookchain push-to-checkout
 l ggshield-hookchain reference-transaction
 l ggshield-hookchain sendemail-validate
 l ggshield-hookchain update
-a 556f306736660da8519d643044e0fff2e60447c342aa5ba8000f47f837108c5e apply-user.sh
+a d73a05b1474072c630cbe3d28af11cd7a103f661d98b3091de73b62b7af6e5f3 apply-user.sh
 # MANIFEST-END
 MANIFEST_EOF
 }

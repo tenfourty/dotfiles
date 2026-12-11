@@ -224,6 +224,12 @@ switchoff() { # GIT LABEL SCOPE-ARGS...: warn about those keys in the file GIT r
     _o=$(env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$_g" config "$@" --type=bool --get-all hook.ggscan.enabled 2>/dev/null) &&
         printf '%s\n' "$_o" | grep -Fxq false &&
         echo "apply-user.sh: WARNING: $_l sets hook.ggscan.enabled to false: it can switch the scan off; remove it" >&2
+    # round 31: an empty hook.ggscan.event resets git's event list (measured 11 Dec 2026 on Homebrew git 2.56.1 and Apple Git 2.54.0): `git hook list pre-push` then finds nothing; any value but pre-push is flagged
+    # -z and NUL turned to "|": $(...) would drop a trailing empty value (`event =` last in the file), which is the case to catch
+    env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$_g" config "$@" --get-all hook.ggscan.event >/dev/null 2>&1 &&
+        _o=$(env -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_GLOBAL $GENV "$_g" config "$@" --get-all -z hook.ggscan.event 2>/dev/null | tr '\000' '|' | sed 's/pre-push|//g') &&
+        [ -n "$_o" ] &&
+        echo "apply-user.sh: WARNING: $_l sets hook.ggscan.event to an empty or another value: an empty one switches the config hook off for a git with no forced environment; remove it" >&2
     return 0
 }
 for g in $SYSGITS; do
@@ -266,6 +272,8 @@ for g in $SYSGITS; do
 done
 
 command -v git >/dev/null 2>&1 && switchoff git "$GITCONF" --file "$GITCONF"
+# round 31: the XDG global file too (git reads it as well); only in a live run, where HOME_DIR is the real home
+[ -z "$RENDER" ] && [ -f "$HOME_DIR/.config/git/config" ] && command -v git >/dev/null 2>&1 && switchoff git "$HOME_DIR/.config/git/config" --file "$HOME_DIR/.config/git/config"
 if [ "$LAUNCHCTL" -eq 1 ]; then
     # same command the agent runs at load (it keeps its own guard for a foreign GIT_CONFIG_COUNT), so a GUI app started from now on sees the new folder
     cmd=$(plutil -extract ProgramArguments.2 raw -o - "$PLIST") && /bin/sh -c "$cmd" || echo "apply-user.sh: could not re-set the launchd variables (they apply at next login)" >&2

@@ -76,6 +76,11 @@ alarm "wrong plist" 'echo nothing > "$T/home/hookspath.plist"' 'does not name'
 alarm "wrong global hooksPath" 'sed -i "" "s|hooksPath = .*|hooksPath = /old|" "$T/home/.gitconfig"' 'core.hooksPath'
 # round 9: the event is forced in the environment, so a ~/.gitconfig without hook.ggscan.event is no longer drift (the scan still lists)
 fresh; printf "[core]\n\thooksPath = %s\n" "$T/root" > "$T/home/.gitconfig"; rc=$(run); chk "$rc" 0 "round 9: no hook.ggscan.event in ~/.gitconfig: clean (the forced event lists ggscan)"
+# round 31 (security's FIX_THEN_SHIP on round 30): an empty hook.ggscan.event in the user's global or XDG file resets git's event list (Homebrew git 2.56.1 and Apple Git 2.54.0 both list nothing then)
+alarm "round 31: an empty hook.ggscan.event in ~/.gitconfig" 'printf "[hook \"ggscan\"]\n\tevent =\n" >> "$T/home/.gitconfig"' 'sets hook.ggscan.event to an empty or another value'
+alarm "round 31: an empty hook.ggscan.event in the XDG config" 'mkdir -p "$T/home/.config/git"; printf "[hook \"ggscan\"]\n\tevent =\n" > "$T/home/.config/git/config"' 'config/git/config.* sets hook.ggscan.event to an empty or another value'
+alarm "round 31: an extra hook.ggscan.event in ~/.gitconfig" 'printf "[hook \"ggscan\"]\n\tevent = pre-commit\n" >> "$T/home/.gitconfig"' 'sets hook.ggscan.event to an empty or another value'
+fresh; printf "[hook \"ggscan\"]\n\tevent = pre-push\n" >> "$T/home/.gitconfig"; rc=$(run); chk "$rc" 0 "round 31: hook.ggscan.event = pre-push (exactly) in ~/.gitconfig is not a finding"
 alarm "config hook wrong command (a file copy that differs)" 'printf "[hook \"ggscan\"]\n\tcommand = /bin/true\n" >> "$T/home/.gitconfig"' 'hook.ggscan.command differs'
 # ---- security round 1, blocker 1: test mode cannot come from the environment
 # These three rows start the script WITHOUT a working --test (a copy that ignores flags would run for real and post to Slack): never against DRIFT_SCRIPT.
