@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.runcove.git-hookspath</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>if [ -n "$(/bin/launchctl getenv GIT_CONFIG_COUNT)" ] &amp;&amp; [ "$(/bin/launchctl getenv GIT_CONFIG_KEY_0)" != core.hooksPath ]; then exit 0; fi; /bin/launchctl setenv GIT_CONFIG_COUNT 1; /bin/launchctl setenv GIT_CONFIG_KEY_0 core.hooksPath; /bin/launchctl setenv GIT_CONFIG_VALUE_0 "/Users/jeremy.brown/Library/Application Support/ggshield/git-hooks"</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
