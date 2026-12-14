@@ -16,11 +16,13 @@ S=~/.claude/skills/rotate-claude/scripts
    account the remote tokens draw on. If `pick` prints nothing, every account is spent: tell Jeremy the
    earliest reset from the table and stop.
 2. **Rotate.** `$S/rotate.sh <label>` (timeout 600). It switches every connected machine except those in
-   `rotate.conf` (API-billed jbrown-dev and bifrost; the cove-01 host) to the **setup-token slot** of that name, never a login,
+   `rotate.conf` (API-billed bifrost; the cove-01 host; jbrown-dev, gg-ops's machine, rotates with the rest since 14 Dec 2026) to the **setup-token slot** of that name, never a login,
    disables the other slots, then sends a carry-on prompt to each Claude session showing the usage-limit
    screen. The Mac itself is not touched: Jeremy switches his own session; say which account it is on.
-   - `CHECK switch: NO SLOT` means that machine has no token for the account: tell Jeremy (he mints it with
-     `cswap add-token`); don't add one yourself.
+   - A machine without that token gets a copy from one that switched to it (`ok (copied <label> from <donor>)`;
+     Jeremy, 11 Dec 2026). The token goes export | import through `hc` and is never printed. `CHECK switch: NO SLOT
+     … no machine has it` or `CHECK copy … failed` means no copy was possible: tell Jeremy (he mints it with
+     `cswap add-token`).
    - `CHECK blocked/error, not on the limit screen`: `hc read <terminal> | tail -20` and say what it waits on
      (often a permission prompt). Don't answer another office's prompt.
 3. **hc.** `$S/hc-update.sh` reports who is behind the latest release. If anyone is, run
