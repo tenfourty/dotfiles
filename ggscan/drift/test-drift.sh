@@ -61,6 +61,62 @@ alarm() { # NAME, setup command, expected text in the findings
 [ -s "$HERE/pinned-manifest" ] || { echo "no pinned-manifest: run make-pin.sh"; exit 2; }
 fresh; rc=$(run); chk "$rc" 0 "clean: rc 0"; chk "$(posts)" 0 "clean: no alert"
 [ ! -f "$T/state/drift" ]; chk $? 0 "clean: no marker"
+# ---- round 32 (12 Dec 2026, runcove-0cn27.256.7, security's ruling of 9 Dec): GIT_SSL_CAINFO from GitGuardian's `vault init` is allowed in a zsh probe
+# only for the vault's own file and with the same shell's HTTPS_PROXY on loopback as user gitguardian. The password below is made up; no output may hold it.
+PW=Zq7-made-up-pw; GOODPX="http://gitguardian:$PW@127.0.0.1:45142"
+ASD='$T/home/Library/Application Support/com.gitguardian.desktop'; CCP='$T/home/.cache/gitguardian-shell-ca.pem'
+cainit() { # makes the vault bundle and its copy in the scratch home, then appends the given export lines to the scratch ~/.zshenv
+    mkdir -p "$T/home/Library/Application Support/com.gitguardian.desktop" "$T/home/.cache" "$T/other"
+    echo cert > "$T/home/Library/Application Support/com.gitguardian.desktop/shell-ca-abc.pem"; echo cert > "$T/home/.cache/gitguardian-shell-ca.pem"; echo cert > "$T/other/ca.pem"
+}
+ex() { _r=$(eval "printf %s \"$1\""); eval "printf %s \"$_r\""; } # a path with $T / $TP in it, expanded now (twice: ASD and CCP hold their own $T)
+caenv() { printf 'export GIT_SSL_CAINFO="%s"\n' "$1" >> "$T/home/.zshenv"; [ -z "${2:-}" ] || printf 'export HTTPS_PROXY="%s"\n' "$2" >> "$T/home/.zshenv"; [ -z "${3:-}" ] || printf '%s\n' "$3" >> "$T/home/.zshenv"; }
+caok() { fresh; cainit; eval "$3"; caenv "$(ex "$1")" "$2" "${4:-}"; rc=$(run); chk "$rc" 0 "round 32 allowed: $5"; chk "$(posts)" 0 "round 32 allowed: $5: no alert"; }
+cabad() { # NAME PATH PROXY SETUP WANT-TEXT [EXTRA LINE]
+    fresh; cainit; eval "$4"; caenv "$(ex "$2")" "$3" "${6:-}"; rc=$(run)
+    chk "$rc" 1 "round 32 refused: $1: rc 1"; grep -q "GIT_SSL_CAINFO and it is not allowed: $5" "$T/out"; chk $? 0 "round 32 refused: $1: says why ($5)"
+    [ "$(grep -c 'GIT_SSL_CAINFO' "$T/out")" -ge 1 ]; chk $? 0 "round 32 refused: $1: names GIT_SSL_CAINFO"
+    grep -rq "$PW" "$T/out" "$T/posts" "$T/state" 2>/dev/null; chk $? 1 "round 32 refused: $1: no output holds the proxy password"
+}
+caok '$ASD/shell-ca-abc.pem' "$GOODPX" : "" "the vault bundle with the vault's proxy (password not printed)"
+grep -rq "$PW" "$T/out" "$T/posts" "$T/state" 2>/dev/null; chk $? 1 "round 32 allowed: no output holds the proxy password"
+caok '$CCP' "$GOODPX" : "" "the vault's copy"
+caok '$ASD/shell-ca-abc.pem' "http://gitguardian@127.0.0.1:45142" : "" "a proxy with no password"
+caok '$ASD/shell-ca-abc.pem' "http://gitguardian:$PW@[::1]:45142" : "" "an IPv6 loopback proxy"
+caok '$ASD/shell-ca-abc.pem' "$GOODPX" : 'export https_proxy="$HTTPS_PROXY"' "lower-case https_proxy equal to HTTPS_PROXY"
+caok '$ASD/link-in.pem' "$GOODPX" 'ln -s shell-ca-abc.pem "$T/home/Library/Application Support/com.gitguardian.desktop/link-in.pem"' "" "a symlink that stays in the folder"
+cabad "another path" '$T/other/ca.pem' "$GOODPX" : 'the path is neither in the GitGuardian app support folder nor the vault'
+cabad "symlink out of the bundle folder" '$ASD/link-out.pem' "$GOODPX" 'ln -s "$T/other/ca.pem" "$T/home/Library/Application Support/com.gitguardian.desktop/link-out.pem"' 'the real path leaves the folder'
+cabad "symlink out of the copy" '$CCP' "$GOODPX" 'rm "$T/home/.cache/gitguardian-shell-ca.pem"; ln -s "$T/other/ca.pem" "$T/home/.cache/gitguardian-shell-ca.pem"' 'the real path leaves the folder'
+cabad "dot-dot" '$ASD/../../../other/ca.pem' "$GOODPX" : "the path has a '.', '..' or empty part"
+cabad "dot-dot back into the folder" '$ASD/../com.gitguardian.desktop/shell-ca-abc.pem' "$GOODPX" : "the path has a '.', '..' or empty part"
+cabad "the copy is a symlink to another file in the same folder" '$CCP' "$GOODPX" 'echo c > "$T/home/.cache/other.pem"; rm "$T/home/.cache/gitguardian-shell-ca.pem"; ln -s other.pem "$T/home/.cache/gitguardian-shell-ca.pem"' 'the real path is not exactly the vault'
+cabad "a directory" '$ASD/sub' "$GOODPX" 'mkdir "$T/home/Library/Application Support/com.gitguardian.desktop/sub"' 'the real path is not a regular file'
+cabad "a file in a subfolder" '$ASD/sub/x.pem' "$GOODPX" 'mkdir "$T/home/Library/Application Support/com.gitguardian.desktop/sub"; echo c > "$T/home/Library/Application Support/com.gitguardian.desktop/sub/x.pem"' 'the real path leaves the folder'
+cabad "a missing file" '$ASD/none.pem' "$GOODPX" : 'the file does not exist'
+cabad "the bundle folder is itself a symlink" '$ASD/shell-ca-abc.pem' "$GOODPX" 'mv "$T/home/Library/Application Support/com.gitguardian.desktop" "$T/elsewhere"; ln -s "$T/elsewhere" "$T/home/Library/Application Support/com.gitguardian.desktop"' 'a folder on the way is a symlink or missing'
+cabad "the cache folder is itself a symlink" '$CCP' "$GOODPX" 'mv "$T/home/.cache" "$T/elsewhere"; ln -s "$T/elsewhere" "$T/home/.cache"' 'a folder on the way is a symlink or missing'
+cabad "non-loopback proxy" '$ASD/shell-ca-abc.pem' "http://gitguardian:$PW@10.0.0.5:45142" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "wrong proxy user" '$ASD/shell-ca-abc.pem' "http://someone:$PW@127.0.0.1:45142" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "no proxy" '$ASD/shell-ca-abc.pem' "" : 'the same shell has no HTTPS_PROXY'
+cabad "no port" '$ASD/shell-ca-abc.pem' "http://gitguardian:$PW@127.0.0.1" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "two @ (the real host is not loopback)" '$ASD/shell-ca-abc.pem' "http://gitguardian@evil@127.0.0.1:45142" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "loopback as the user part" '$ASD/shell-ca-abc.pem' "http://127.0.0.1@evil:$PW" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "a longer user name" '$ASD/shell-ca-abc.pem' "http://gitguardianx:$PW@127.0.0.1:45142" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "https scheme" '$ASD/shell-ca-abc.pem' "https://gitguardian:$PW@127.0.0.1:45142" : 'HTTPS_PROXY is not http://gitguardian'
+cabad "lower-case https_proxy disagrees (another host)" '$ASD/shell-ca-abc.pem' "$GOODPX" : 'https_proxy (lower case) is set and differs' "export https_proxy=\"http://gitguardian:$PW@10.0.0.5:1\""
+cabad "only lower-case https_proxy is set" '$ASD/shell-ca-abc.pem' "" : 'the same shell has no HTTPS_PROXY' "export https_proxy=\"$GOODPX\""
+cabad "class of an other path is named" '$T/other/ca.pem' "$GOODPX" : '.*it names a file of class: other'
+cabad "class of a refused vault bundle is named" '$ASD/none.pem' "$GOODPX" : '.*it names a file of class: vault bundle'
+cabad "the alert says a path proves nothing" '$T/other/ca.pem' "$GOODPX" : '.*a path proves nothing about that file'
+# the allowance covers that one name
+for x in 'GIT_SSL_NO_VERIFY=1' 'GIT_SSL_CAPATH=/x' 'GIT_PROXY_COMMAND=/x' 'GIT_NEW_THING_1=x' 'GIT_SSL_CERT=/x'; do
+    fresh; cainit; caenv "$T/home/Library/Application Support/com.gitguardian.desktop/shell-ca-abc.pem" "$GOODPX" "export $x"; rc=$(run)
+    chk "$rc" 1 "round 32: ${x%%=*} beside an allowed GIT_SSL_CAINFO is still drift"; grep -q "the start-up files export ${x%%=*} (value not shown)" "$T/out"; chk $? 0 "round 32: ${x%%=*} beside an allowed CAINFO is named"
+    grep -q 'GIT_SSL_CAINFO' "$T/out"; chk $? 1 "round 32: ${x%%=*}: the allowed CAINFO itself is not a finding"
+done
+fresh; cainit; caenv "$T/home/Library/Application Support/com.gitguardian.desktop/shell-ca-abc.pem" "$GOODPX" "git() { :; }"; rc=$(run); chk "$rc" 1 "round 32: other drift beside an allowed CAINFO still alerts"
+if [ "${DRIFT_ONLY:-}" = ca ]; then echo "== $ok PASS, $bad FAIL (DRIFT_ONLY=ca)"; [ "$bad" -eq 0 ]; exit; fi
 alarm "tampered file" 'echo "# x" >> "$T/root/ggshield-hookchain.sh"' 'ggshield-hookchain.sh: sha-256'
 alarm "tampered symlink" 'rm "$T/root/commit-msg"; ln -s pre-push "$T/root/commit-msg"' 'commit-msg: points at'
 alarm "group-writable file" 'chmod 664 "$T/root/ggshield-judge.py"' 'group- or other-writable'

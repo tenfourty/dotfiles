@@ -318,6 +318,15 @@ cd / || exit 3
 echo "@@P@@WHENCEW=$(whence -w git)"
 echo "@@P@@WHENCEP=$(whence -p git)"
 echo "@@P@@HOMEV=$HOME"
+echo "@@P@@CAS=${GIT_SSL_CAINFO+set}"
+if [ -n "${GIT_SSL_CAINFO+set}" ]; then if [ "${GIT_SSL_CAINFO#*$'\n'}" = "$GIT_SSL_CAINFO" ]; then echo "@@P@@CAV=$GIT_SSL_CAINFO"; else echo "@@P@@CAV=!newline"; fi; fi
+px=missing
+if [ -n "${HTTPS_PROXY+set}" ]; then
+  px=form; ps=$HTTPS_PROXY; pr=${ps#http://gitguardian}; hp=${pr##*@}; pre=${pr%"@$hp"}
+  if [ "${ps#*$'\n'}" = "$ps" ] && [ "$pr" != "$ps" ] && [ "$pre@$hp" = "$pr" ] && printf '%s\n' "$pre" | /usr/bin/grep -Eq '^$|^:[A-Za-z0-9._~%!$&*+,;=-]*$' && printf '%s\n' "$hp" | /usr/bin/grep -Eq '^127\.0\.0\.1:[0-9]{1,5}/?$|^\[::1\]:[0-9]{1,5}/?$'; then px=ok; fi
+  [ "$px" != ok ] || [ -z "${https_proxy+set}" ] || [ "$https_proxy" = "$HTTPS_PROXY" ] || px=case
+fi
+echo "@@P@@PXV=$px"
 echo "@@P@@XDGV=${XDG_CONFIG_HOME+set}"
 /usr/bin/env | /usr/bin/sed 's/=.*//' | /usr/bin/grep -E '^(GIT_|XDG_|GGSHIELD_|DEVELOPER_DIR$|SDKROOT$|TOOLCHAINS$)' | /usr/bin/sed 's/^/@@P@@ENV /'
 echo "@@P@@HP=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git config --get core.hooksPath)"
@@ -335,6 +344,44 @@ ZSEOF
 KVWANT=$(printf '%s\n' "GIT_CONFIG_COUNT=5" "GIT_CONFIG_KEY_0=core.hookspath" "GIT_CONFIG_VALUE_0=$ROOT" "GIT_CONFIG_KEY_1=hook.ggscan.command" "GIT_CONFIG_VALUE_1=$SCAN" "GIT_CONFIG_KEY_2=hook.ggscan.event" "GIT_CONFIG_VALUE_2=pre-push" "GIT_CONFIG_KEY_3=hook.ggscan.enabled" "GIT_CONFIG_VALUE_3=true" "GIT_CONFIG_KEY_4=hook.pre-push.enabled" "GIT_CONFIG_VALUE_4=true" | LC_ALL=C sort | shasum -a 256 | cut -d' ' -f1)
 ZENVX= # extra environment words for the next probe (the scrubbed-launcher probe sets them)
 ZS=$(printf '%s\n' "$ZS0" | sed "s/@@P@@/@@P${NONCE}@@/g") # every report line carries this run's random marker: a start-up file cannot print a ready-made clean report
+# Round 32 (9 Dec 2026, security's ruling on runcove-0cn27.256.7): GitGuardian's `vault init` exports GIT_SSL_CAINFO, so git trusts the vault's local proxy. That one
+# name is allowed in a zsh probe only when ALL hold: (a) its path is absolute, has no `.`/`..`/empty part, and its real path is a regular file directly in
+# $GH/Library/Application Support/com.gitguardian.desktop/ or exactly $GH/.cache/gitguardian-shell-ca.pem (no folder on the way a symlink; a symlink file must
+# stay inside that folder); (b) the SAME probe's HTTPS_PROXY is http://gitguardian[:password]@127.0.0.1:PORT or [::1]:PORT (the probe judges it and reports only
+# ok/form/missing/case: the proxy value never leaves the probe, so it cannot be printed here), and a lower-case https_proxy, when set, equals it
+# (else `case`). HOME is $GH, never the probe's. Everything else GIT_SSL_*/GIT_PROXY_* stays a finding. A path proves nothing about the file's contents.
+ca_check() { # VALUE PXV: sets CAWHY (empty = allowed) and CACLASS (vault bundle | vault copy | other); prints nothing
+    ca_v=$1; ca_asd="$GH/Library/Application Support/com.gitguardian.desktop"; ca_cc="$GH/.cache/gitguardian-shell-ca.pem"; CAWHY=; CACLASS=other
+    case $ca_v in "$ca_asd"/*) CACLASS="vault bundle" ;; "$ca_cc") CACLASS="vault copy" ;; esac
+    [ "$ca_v" != '!newline' ] || { CAWHY="the value holds a newline"; return; }
+    case $ca_v in /*) ;; *) CAWHY="the path is not absolute"; return ;; esac
+    case "$ca_v/" in */../* | */./* | *//*) CAWHY="the path has a '.', '..' or empty part"; return ;; esac
+    [ "$CACLASS" != other ] || { CAWHY="the path is neither in the GitGuardian app support folder nor the vault's copy"; return; }
+    if [ "$CACLASS" = "vault copy" ]; then
+        ca_dir=$GH/.cache; { [ ! -L "$GH/.cache" ] && [ -d "$GH/.cache" ]; } || { CAWHY="a folder on the way is a symlink or missing"; return; }
+    else
+        ca_dir=$ca_asd
+        for ca_p in "$GH/Library" "$GH/Library/Application Support" "$ca_asd"; do
+            { [ ! -L "$ca_p" ] && [ -d "$ca_p" ]; } || { CAWHY="a folder on the way is a symlink or missing"; return; }
+        done
+    fi
+    [ -e "$ca_v" ] || [ -L "$ca_v" ] || { CAWHY="the file does not exist"; return; }
+    ca_f=$ca_v; ca_n=0
+    while [ -L "$ca_f" ]; do
+        ca_n=$((ca_n + 1)); [ "$ca_n" -le 8 ] || { CAWHY="too many symlinks"; return; }
+        ca_t=$(/usr/bin/readlink "$ca_f"); case $ca_t in /*) ca_f=$ca_t ;; *) ca_f=$(dirname "$ca_f")/$ca_t ;; esac
+    done
+    [ -f "$ca_f" ] || { CAWHY="the real path is not a regular file"; return; }
+    ca_rd=$(cd -P "$(dirname "$ca_f")" 2>/dev/null && pwd -P); ca_ad=$(cd -P "$ca_dir" 2>/dev/null && pwd -P)
+    [ -n "$ca_rd" ] && [ "$ca_rd" = "$ca_ad" ] || { CAWHY="the real path leaves the folder (a symlink out of it)"; return; }
+    [ "$CACLASS" != "vault copy" ] || [ "$(basename "$ca_f")" = gitguardian-shell-ca.pem ] || { CAWHY="the real path is not exactly the vault's copy"; return; }
+    case $2 in
+    ok) ;;
+    missing) CAWHY="the same shell has no HTTPS_PROXY" ;;
+    case) CAWHY="https_proxy (lower case) is set and differs from HTTPS_PROXY" ;;
+    *) CAWHY="HTTPS_PROXY is not http://gitguardian[:password]@127.0.0.1:PORT (or [::1]:PORT)" ;;
+    esac
+}
 zprobe() { # LABEL [zsh options before -c]
     lab=$1; shift
     # Round 6 (security): the probe's output goes to a FILE, never a pipe. A start-up file that leaves a background child (`nohup sleep 600 &`) holds a pipe's
@@ -351,7 +398,7 @@ zprobe() { # LABEL [zsh options before -c]
     [ "$zrc" -eq 0 ] || d "zsh $lab: the probe exited $zrc (never read as clean)"
     zl() { printf '%s\n' "$zout" | sed -n "s/^@@P${NONCE}@@$1//p"; }
     [ "$(printf '%s\n' "$zout" | grep -cx "@@P${NONCE}@@DONE")" = 1 ] || d "zsh $lab: the probe did not reach its last line exactly once"
-    for zk in HP= HC= HE= HA= HQ= WHENCEW= WHENCEP= HOMEV= XDGV= KVH= GITRC=; do
+    for zk in HP= HC= HE= HA= HQ= WHENCEW= WHENCEP= HOMEV= XDGV= KVH= GITRC= CAS= PXV=; do
         [ "$(zl "$zk" | wc -l | tr -d ' ')" = 1 ] || d "zsh $lab: the probe reported ${zk%=} $(zl "$zk" | wc -l | tr -d ' ') times, not once (a start-up file may be faking its output)"
     done
     got=$(zl 'HP=' | head -n 1)
@@ -369,7 +416,13 @@ zprobe() { # LABEL [zsh options before -c]
     [ "$okp" -eq 1 ] || d "zsh $lab: git resolves to $(cap "$wp"), not one of the known git paths"
     [ "$(zl 'HOMEV=' | head -n 1)" = "$GH" ] || d "zsh $lab: the start-up files change HOME (value not shown)"
     [ "$(zl 'XDGV=' | head -n 1)" != set ] || d "zsh $lab: the start-up files set XDG_CONFIG_HOME (value not shown)"
+    if [ "$(zl 'CAS=' | head -n 1)" = set ]; then
+        [ "$(zl 'CAV=' | wc -l | tr -d ' ')" = 1 ] || d "zsh $lab: the probe reported CAV $(zl 'CAV=' | wc -l | tr -d ' ') times, not once (a start-up file may be faking its output)"
+        ca_check "$(zl 'CAV=' | head -n 1)" "$(zl 'PXV=' | head -n 1)"
+        [ -z "$CAWHY" ] || d "zsh $lab: the start-up files export GIT_SSL_CAINFO and it is not allowed: $CAWHY (value not shown; it names a file of class: $CACLASS; a path proves nothing about that file's contents; allowed is GitGuardian's vault init export: a file in its app support folder or ~/.cache/gitguardian-shell-ca.pem, with the same shell's HTTPS_PROXY on loopback as user gitguardian)"
+    fi
     zl 'ENV ' | while read -r nm; do
+        [ "$nm" != GIT_SSL_CAINFO ] || continue # judged above: allowed, or its own finding
         case $nm in GIT_CONFIG_COUNT | GIT_CONFIG_KEY_[0-4] | GIT_CONFIG_VALUE_[0-4]) ;; *) if okname "$nm"; then d "zsh $lab: the start-up files export $nm (value not shown)"; else d "zsh $lab: the start-up files export a variable with an odd name"; fi ;; esac
     done
     zl 'CMD ' | while read -r k; do
