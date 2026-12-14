@@ -95,6 +95,8 @@ Library
 .local/bin/claude-accounts
 .config/claude-accounts
 .local/state/claude-accounts
+# /rotate-claude drives every office machine through hc, which only the Mac reaches.
+.claude/skills/rotate-claude
 # GitGuardian vault CA-bundle workaround, sourced by ~/.zshrc and ~/.zprofile on the Mac.
 .local/share/gg-ca-dedupe.sh
 {{- end }}
