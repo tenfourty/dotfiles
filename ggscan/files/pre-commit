@@ -1,0 +1,22 @@
+#!/bin/sh
+
+# ggshield-hook-version: 1
+# 20 Nov 2026 (hookchain): the repo's own pre-commit is found by ggshield-hookchain.sh (the repo's own core.hooksPath, else
+# <git-common-dir>/hooks), no longer only <git-common-dir>/hooks. Undo: pre-commit.before-hookspath-2026-11-20.
+
+_gh_lib=${0%/*}
+[ "$_gh_lib" = "$0" ] && _gh_lib=.
+if [ ! -r "$_gh_lib/ggshield-hookchain.sh" ]; then
+    echo "ggshield: $_gh_lib/ggshield-hookchain.sh is missing, so the commit is refused" >&2
+    exit 1
+fi
+. "$_gh_lib/ggshield-hookchain.sh"
+_gh_find pre-commit
+if [ -n "$_gh_hook" ]; then
+    if ! ( _gh_unforce; exec "$_gh_hook" "$@" ); then
+        echo 'Local pre-commit hook failed, please see output above'
+        exit 1
+    fi
+fi
+
+ggshield secret scan pre-commit "$@"

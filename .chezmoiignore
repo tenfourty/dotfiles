@@ -97,4 +97,9 @@ Library
 .local/state/claude-accounts
 # /rotate-claude drives every office machine through hc, which only the Mac reaches.
 .claude/skills/rotate-claude
+# GitGuardian vault CA-bundle workaround, sourced by ~/.zshrc and ~/.zprofile on the Mac.
+.local/share/gg-ca-dedupe.sh
 {{- end }}
+
+# The ggshield scan's installer package (root-installed scripts and their tests): kept here for review, never deployed by chezmoi.
+ggscan
