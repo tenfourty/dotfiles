@@ -243,15 +243,20 @@ try:
 except Exception as e:
     deny(f"recursive-rm guard could not read the hook input ({type(e).__name__})")
 
-# Cheap pre-filter, deliberately loose: an rm word (also /bin/rm, \\rm, "rm")
-# with a recursive-looking flag later on the same line, or find's -delete.
-# Text that matches is judged in full below and refused if it cannot be parsed.
-flat = re.sub(r"\\\n", " ", cmd)
-if not (re.search(r"\brm\b[^\n]*?[\s'\"](-[A-Za-z]*[rR]|--recursive)", flat) or re.search(r"\s-delete\b", flat)):
+# Fast path only: with quotes and backslashes taken out (so r''m and -'r'f
+# cannot hide), text with no rm word and no -delete runs nothing to judge.
+# Everything else is parsed in full by scan().
+norm = re.sub(r"[\\'\"]", "", re.sub(r"\\\n", " ", cmd))
+if not re.search(r"\brm\b|-delete\b", norm):
     sys.exit(0)
 
 verdict = scan(cmd)
 if verdict is None:
+    sys.exit(0)
+# Unparseable text (an apostrophe in a heredoc, say) is refused only when,
+# quotes removed, it shows an rm with a recursive-looking flag or -delete.
+if verdict == "could not parse the command" and not re.search(
+        r"\brm\b[^\n]*?\s(-[A-Za-z]*[rR]|--recursive)|\s-delete\b", norm):
     sys.exit(0)
 if verdict != "rm":
     deny(f"recursive delete refused: {verdict}. Only one plain rm of an allowed path passes this guard")
