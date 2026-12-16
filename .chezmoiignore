@@ -101,5 +101,11 @@ Library
 .local/share/gg-ca-dedupe.sh
 {{- end }}
 
+{{- if ne .chezmoi.hostname "GGFRLTA056" }}
+# This work Mac's own zsh setup (owl, the GitGuardian vault, quarterdeck, mbx); age-encrypted because it names
+# work hosts. Managed only on GGFRLTA056.
+.zshrc
+{{- end }}
+
 # The ggshield scan's installer package (root-installed scripts and their tests): kept here for review, never deployed by chezmoi.
 ggscan
