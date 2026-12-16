@@ -89,6 +89,9 @@ etc-repos
 {{- end }}
 
 {{- if ne .chezmoi.os "darwin" }}
+# The Mac's Homebrew list and the tool that regenerates it.
+.config/homebrew
+.local/bin/brewfile-sync
 # The Mac's login environment (paths under /Users, the ggshield hooks folder, mise, quarterdeck).
 .zshenv
 # Rex client setup and claude-accounts for the Mac: launchd jobs, tunnels, clipboard action and the account

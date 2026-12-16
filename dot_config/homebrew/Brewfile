@@ -1,0 +1,305 @@
+# The Mac's Homebrew taps, formulae, casks and App Store apps. Installed by run_onchange_after_21-brew.sh.
+# Regenerate from the live Mac: brewfile-sync (then read the diff before committing).
+tap "ameshkov/tap"
+tap "darrylmorley/whatcable", trusted: true
+tap "darwin-containers/formula", "https://github.com/darwin-containers/homebrew-formula.git"
+tap "dashlane/tap"
+tap "dicklesworthstone/tap"
+tap "fif7y/tap", trusted: { casks: ["pelmet"] }
+tap "filosottile/musl-cross"
+tap "gitguardian/tap"
+tap "hashicorp/tap", trusted: true
+tap "localsend/localsend", trusted: true
+tap "mistertea/et", "https://github.com/MisterTea/homebrew-et"
+tap "palamim/starboard", "https://github.com/palamim/starboard", trusted: { casks: ["starboard"] }
+tap "sethdeckard/tap", trusted: true
+tap "slp/krunkit", trusted: { formulae: ["libkrun-efi", "virglrenderer"] }
+tap "supabase/tap"
+tap "tldev/tap"
+tap "vanducng/tap"
+# Static analysis and lint tool, for (ba)sh scripts
+brew "shellcheck"
+# Static checker for GitHub Actions workflow files
+brew "actionlint"
+# Simple, modern, secure file encryption
+brew "age"
+# Open-source, cross-platform JavaScript runtime environment
+brew "node"
+# Browser automation CLI for AI agents
+brew "agent-browser"
+# Automate deployment, configuration, and upgrading
+brew "ansible"
+# Improved shell history for zsh, bash, fish and nushell
+brew "atuin"
+# Automatically restart SSH sessions and tunnels
+brew "autossh"
+# Bourne-Again SHell, a UNIX command interpreter
+brew "bash"
+# Clone of cat(1) with syntax highlighting and Git integration
+brew "bat"
+# Collection of portable C++ source libraries
+brew "boost"
+# Manage your dotfiles across multiple diverse machines, securely
+brew "chezmoi"
+# Cloudflare Tunnel client (formerly Argo Tunnel)
+brew "cloudflared"
+# Cross-platform make
+brew "cmake"
+# GNU File, Shell, and Text utilities
+brew "coreutils"
+# Container Signing
+brew "cosign"
+# Get a file from an HTTP, HTTPS or FTP server
+brew "curl"
+# Docker CLI plugin for extended build capabilities with BuildKit
+brew "docker-buildx"
+# Isolated development environments using Docker
+brew "docker-compose"
+# Platform keystore credential helper for Docker
+brew "docker-credential-helper"
+# Docker Credential Helper for Amazon ECR
+brew "docker-credential-helper-ecr"
+# More intuitive version of du in rust
+brew "dust"
+# Utilities for the ext2, ext3, and ext4 file systems
+brew "e2fsprogs"
+# Utilities for Enhanced Read-Only File System
+brew "erofs-utils"
+# Remote terminal with IP roaming
+brew "et"
+# Simple, fast and user-friendly alternative to find
+brew "fd"
+# Collection of GNU find, xargs, and locate
+brew "findutils"
+# Identify, read, write, verify, and erase flash chips
+brew "flashrom"
+# CLI tool for interacting with Forgejo
+brew "forgejo-cli"
+# Cryptography and SSL/TLS Toolkit
+brew "openssl@3"
+# Command-line fuzzy finder written in Go
+brew "fzf"
+# GNU awk utility
+brew "gawk"
+# GitHub command-line tool
+brew "gh"
+# Distributed revision control system
+brew "git"
+# Syntax-highlighting pager for git and diff output
+brew "git-delta"
+# Quickly rewrite git repository history
+brew "git-filter-repo"
+# Open-source GitLab command-line tool
+brew "glab"
+# GNU implementation of the famous stream editor
+brew "gnu-sed"
+# GNU version of the tar archiving utility
+brew "gnu-tar"
+# GNU Privacy Guard (OpenPGP)
+brew "gnupg"
+# Open source programming language to build simple/reliable/efficient software
+brew "go"
+# GNU grep, egrep and fgrep
+brew "grep"
+# Command-line benchmarking tool
+brew "hyperfine"
+# Lightweight and flexible command-line JSON processor
+brew "jq"
+# Run local Kubernetes cluster in Docker
+brew "kind"
+# High-performance authoritative-only DNS server
+brew "knot"
+# Kubernetes command-line interface
+brew "kubernetes-cli"
+# Fast and powerful Git hooks manager for any type of projects
+brew "lefthook"
+# Mac App Store command-line interface
+brew "mas"
+# Interpreter for the AWK Programming Language
+brew "mawk"
+# Sign files & verify signatures. Works with signify in OpenBSD
+brew "minisign"
+# Remote terminal application
+brew "mosh"
+# Ambitious Vim-fork focused on extensibility and agility
+brew "neovim"
+# Drop-in replacement for Terraform. Infrastructure as Code Tool
+brew "opentofu"
+# Pinentry for GPG on Mac
+brew "pinentry-mac"
+# Package compiler and linker metadata toolkit
+brew "pkgconf"
+# PDF rendering library (based on the xpdf-3.0 code base)
+brew "poppler"
+# Interpreted, interactive, object-oriented programming language
+brew "python@3.11"
+# Interpreted, interactive, object-oriented programming language
+brew "python@3.12"
+# Interpreted, interactive, object-oriented programming language
+brew "python@3.13"
+# Generic machine emulator and virtualizer
+brew "qemu"
+# Develop and deploy code with zero configuration
+brew "railway", link: false
+# Rsync for cloud storage
+brew "rclone"
+# Search tool like grep and The Silver Searcher
+brew "ripgrep"
+# Utility that provides fast incremental file transfer
+brew "rsync"
+# CLI proxy to minimize LLM token consumption
+brew "rtk"
+# Fuzzy Finder in rust!
+brew "sk"
+# Editor of encrypted files
+brew "sops"
+# Cross-shell prompt for astronauts
+brew "starship"
+# Postgres development platform
+brew "supabase"
+# Easiest, most secure way to use WireGuard and 2FA
+brew "tailscale"
+# Command-line tool to interact with Gitea servers
+brew "tea"
+# Terminal multiplexer
+brew "tmux"
+# Upgrade all the things
+brew "topgrade"
+# Utilities for interacting with PyPI
+brew "twine"
+# Extremely fast Python package installer and resolver, written in Rust
+brew "uv"
+# Executes a program periodically, showing output fullscreen
+brew "watch"
+# Internet file retriever
+brew "wget"
+# ISO9660+RR manipulation tool
+brew "xorriso"
+# Linter for YAML files
+brew "yamllint"
+# Programming language designed for robustness, optimality, and clarity
+brew "zig"
+# Find security issues in GitHub Actions setups
+brew "zizmor"
+# Command-line interface for Dashlane
+brew "dashlane/tap/dashlane-cli", trusted: true
+# Graph-aware task management TUI for beads projects
+brew "dicklesworthstone/tap/bv", trusted: true
+# Linux cross compilers based on musl libc
+brew "filosottile/musl-cross/musl-cross", trusted: true
+# Vault
+brew "hashicorp/tap/vault"
+# A CLI tool to start Linux KVM or macOS Hypervisor framework virtual machines using the libkrun platform.
+brew "slp/krunkit/krunkit", trusted: true
+# Attention board for coding-agent panes across Rex hosts
+brew "vanducng/tap/rexboard", trusted: true
+# Command-line interface for 1Password
+cask "1password-cli"
+# Multi-track audio editor and recorder
+cask "audacity"
+# Display management tool
+cask "betterdisplay"
+# Open source desktop password manager with encrypted vault and autofilling
+cask "bitwarden"
+# Browser for SQLite databases
+cask "db-browser-for-sqlite"
+# Voice and text chat software
+cask "discord"
+# Drivers for DisplayLink docks, adapters and monitors
+cask "displaylink"
+# Software to more effectively use an ELECOM mouse
+cask "elecom-mouse-util"
+# Control your Elgato key lights
+cask "elgato-control-center"
+# Assign keys, and then decorate and label them
+cask "elgato-stream-deck"
+# Web browser
+cask "firefox@developer-edition"
+# Hack patched with Nerd Fonts developer icons
+cask "font-hack-nerd-font"
+# Free and open-source image editor
+cask "gimp"
+# System monitoring app
+cask "istat-menus"
+# Note taking and to-do application with synchronisation capabilities
+cask "joplin"
+# Free and open-source painting and sketching program
+cask "krita"
+# An open source cross-platform alternative to AirDrop
+cask "localsend/localsend/localsend"
+# Privacy-first, open-source platform for knowledge sharing and management
+cask "logseq"
+# Trims video and audio files losslessly
+cask "losslesscut"
+# Meet, chat, call, and collaborate in just one place
+cask "microsoft-teams"
+# Online collaborative whiteboard platform
+cask "miro"
+# Intercept, modify, replay, save HTTP/S traffic
+cask "mitmproxy"
+# Desktop sync client for Nextcloud software products
+cask "nextcloud"
+# Open-source software for live streaming and screen recording
+cask "obs"
+# WebKit based web browser
+cask "orion"
+# Imaging utility to install operating systems to a microSD card
+cask "raspberry-pi-imager"
+# Tool to reverse the direction of scrolling
+cask "scroll-reverser"
+# Store SSH keys in the Secure Enclave
+cask "secretive"
+# Virtual reality content platform
+cask "sidequest"
+# Control your Sonos system
+cask "sonos"
+# Music streaming service
+cask "spotify"
+# JDK from the Eclipse Foundation (Adoptium)
+cask "temurin"
+# Customizable email client
+cask "thunderbird"
+# Batch rename utility
+cask "transnomino"
+# GUI for the Neovim text editor
+cask "vimr"
+# Open-source code editor
+cask "visual-studio-code"
+# Multimedia player
+cask "vlc"
+# Menu bar app for USB-C cable diagnostics
+cask "darrylmorley/whatcable/whatcable"
+# Native desktop client for WhatsApp
+cask "whatsapp"
+# Multiplayer code editor
+cask "zed"
+# Video communication and virtual meeting platform
+cask "zoom"
+# Collect, organise, cite, and share research sources
+cask "zotero"
+mas "Amphetamine", id: 937984704
+mas "Be Focused", id: 973134470
+mas "Broadcasts", id: 1469995354
+mas "DaftCloud", id: 1320450034
+mas "Dashlane", id: 517914548
+mas "Developer", id: 640199958
+mas "Drafts", id: 1435957248
+mas "Exporter", id: 1099120373
+mas "Hand Mirror", id: 1502839586
+mas "Home Assistant", id: 1099568401
+mas "Hotspot Shield", id: 771076721
+mas "Irvue", id: 1039633667
+mas "Keynote", id: 409183694
+mas "Magnet", id: 441258766
+mas "Manet", id: 6470928235
+mas "Menu Bar Controller for Sonos", id: 1357379892
+mas "Mobile MA", id: 6761258120
+mas "Monodraw", id: 920404675
+mas "one sec", id: 1532875441
+mas "Pie Menu", id: 1631568126
+mas "Save to Reader", id: 1640236961
+mas "Simple Comic", id: 1497435571
+mas "TestFlight", id: 899247664
+mas "Velja", id: 1607635845
+mas "VisualDiffer", id: 412386481
+mas "WireGuard", id: 1451685025

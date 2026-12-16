@@ -1,0 +1,13 @@
+{{- if eq .chezmoi.os "darwin" -}}
+#!/usr/bin/env bash
+# Installs what the Mac's Brewfile lists and is missing. Never upgrades or removes anything.
+# Brewfile hash: {{ include "dot_config/homebrew/Brewfile" | sha256sum }}
+set -euo pipefail
+if ! command -v brew >/dev/null; then
+  echo "==> brew: not installed; install Homebrew (https://brew.sh), then run chezmoi apply again" >&2
+  exit 0
+fi
+# App Store entries need you signed in to the App Store; a failed entry is reported, not fatal.
+brew bundle install --file="$HOME/.config/homebrew/Brewfile" --no-upgrade ||
+  echo "==> brew: some Brewfile entries failed (see above); fix them and run: brew bundle --file=~/.config/homebrew/Brewfile" >&2
+{{- end }}

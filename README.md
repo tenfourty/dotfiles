@@ -71,6 +71,23 @@ The manifest is a **curated draft**, not gospel. dnf does not reliably record
 filters out kernels, `lib*`/`*-libs` dependencies and packages whose repo
 attribution was lost. Read the diff before committing it.
 
+### The Mac: Homebrew
+
+`dot_config/homebrew/Brewfile` lists the Mac's taps, formulae, casks and App
+Store apps. `run_onchange_after_21-brew.sh` (macOS only) runs
+`brew bundle install --no-upgrade` whenever the Brewfile changes: it installs
+what is missing and never upgrades or removes anything. On a new Mac, install
+Homebrew, sign in to the App Store, then `chezmoi apply`.
+
+After installing or removing something with brew, refresh the list:
+
+```sh
+brewfile-sync   # rewrites the Brewfile from the live Mac and shows the diff
+```
+
+To remove whatever is installed but not in the Brewfile:
+`brew bundle cleanup --file=~/.config/homebrew/Brewfile` (add `--force` to act).
+
 ### What this does NOT reproduce
 
 Honest limits — these need doing by hand on a fresh machine:

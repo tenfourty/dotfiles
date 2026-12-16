@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Rewrites the chezmoi Brewfile from what this Mac has installed, then shows the diff.
+set -euo pipefail
+src="$(chezmoi source-path)/dot_config/homebrew/Brewfile"
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+# Only taps, formulae, casks and App Store apps: VS Code, go, cargo, uv and npm are managed elsewhere.
+(cd / && brew bundle dump --file="$tmp" --force --tap --formula --cask --mas)
+{
+  echo "# The Mac's Homebrew taps, formulae, casks and App Store apps. Installed by run_onchange_after_21-brew.sh."
+  echo "# Regenerate from the live Mac: brewfile-sync (then read the diff before committing)."
+  cat "$tmp"
+} > "$src"
+chezmoi apply "$HOME/.config/homebrew/Brewfile"
+git -C "$(chezmoi source-path)" diff --stat -- dot_config/homebrew/Brewfile
