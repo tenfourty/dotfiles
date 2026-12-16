@@ -32,7 +32,15 @@ absolute path that is either
 Either must be a real directory with no symlinked part (mbx's managed targets
 are links and still go only through `mbx clean`), and no process of this user
 may have a file or its working directory inside it. Any check that cannot be
-made refuses. Undo: restore guard-recursive-rm.py.bak-20261122 beside this file."""
+made refuses. Undo: restore guard-recursive-rm.py.bak-20261122 beside this file.
+
+Fails closed (Jeremy, 16 Dec 2026, after a security review of the dotfiles copy):
+unreadable hook input is refused; an rm is found as any word (/bin/rm, \\rm,
+"rm", behind sudo -u, nice, timeout, xargs, find -exec or any other prefix, in a
+subshell or group) and inside sh/bash/zsh -c and eval payloads; find -delete is
+refused; text with a recursive-looking rm that cannot be parsed is refused.
+Not covered: commands hidden in variables, encodings or script files a shell
+reads. Undo: restore guard-recursive-rm.py.bak-20261216 beside this file."""
 import json, os, re, shlex, subprocess, sys, time
 
 ROOT = "/tmp/qd-scratch/"
@@ -169,32 +177,84 @@ def is_recursive_flag(tok):
         return True
     return tok.startswith("-") and not tok.startswith("--") and re.search(r"[rR]", tok[1:]) is not None
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "mksh", "busybox"}
+SEPARATORS = {";", "&", "&&", "|", "||", "(", ")", "{", "}", "!", ";;"}
+
+def simple_commands(text):
+    """Split text into simple commands (lists of words). Raises ValueError on
+    text shlex cannot parse."""
+    text = re.sub(r"\\\n", " ", text).replace("`", " ; ").replace("\n", " ; ")
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
+    lex.whitespace_split = True
+    cmds, cur = [], []
+    for tok in lex:
+        if tok in SEPARATORS or (tok and set(tok) <= set(";&|()")):
+            if cur:
+                cmds.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    if cur:
+        cmds.append(cur)
+    return cmds
+
+def word(tok):
+    return os.path.basename(tok.lstrip("\\"))
+
+def scan(text, depth=0):
+    """None if text runs no recursive delete it can see; else "rm" for a
+    recursive rm, or a reason string for anything else that deletes
+    recursively or cannot be judged. Looks at every word, not only the command
+    word, so wrappers (sudo -u, nice, timeout, xargs -0, find -exec, unknown
+    prefixes) cannot hide an rm; and it reads the payload of sh -c and eval."""
+    if depth > 4:
+        return "shell commands nested too deep to judge"
+    try:
+        cmds = simple_commands(text)
+    except ValueError:
+        return "could not parse the command"
+    found = None
+    for toks in cmds:
+        for j, t in enumerate(toks):
+            w = word(t)
+            if w == "rm" and any(is_recursive_flag(x) for x in toks[j + 1:] if x != "--"):
+                found = found or "rm"
+            elif w in SHELLS:
+                for k in range(j + 1, len(toks)):
+                    if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", toks[k]) and k + 1 < len(toks):
+                        inner = scan(toks[k + 1], depth + 1)
+                        if inner:
+                            return inner if inner != "rm" else f"a recursive rm inside {w} -c"
+                        break
+            elif w == "eval":
+                inner = scan(" ".join(toks[j + 1:]), depth + 1)
+                if inner:
+                    return inner if inner != "rm" else "a recursive rm inside eval"
+            elif w == "find" and any(x in ("-delete",) for x in toks[j + 1:]):
+                return "find -delete removes files recursively"
+    return found
+
+# Hook input that cannot be read is refused: the guard fails closed.
 try:
     hook_input = json.load(sys.stdin)
     cmd = hook_input.get("tool_input", {}).get("command", "")
-except Exception:
+    if not isinstance(cmd, str):
+        raise TypeError("command is not a string")
+except Exception as e:
+    deny(f"recursive-rm guard could not read the hook input ({type(e).__name__})")
+
+# Cheap pre-filter, deliberately loose: an rm word (also /bin/rm, \\rm, "rm")
+# with a recursive-looking flag later on the same line, or find's -delete.
+# Text that matches is judged in full below and refused if it cannot be parsed.
+flat = re.sub(r"\\\n", " ", cmd)
+if not (re.search(r"\brm\b[^\n]*?[\s'\"](-[A-Za-z]*[rR]|--recursive)", flat) or re.search(r"\s-delete\b", flat)):
     sys.exit(0)
 
-# Cheap pre-filter: no rm word at all, nothing to judge.
-if not re.search(r"(^|[^\w/.-])rm(\s|$)", cmd):
+verdict = scan(cmd)
+if verdict is None:
     sys.exit(0)
-
-# Find every rm invocation's flags, across ; && || | and newlines, loosely.
-recursive = False
-for seg in re.split(r"[;&|\n]+|\$\(|`", cmd):
-    try:
-        toks = shlex.split(seg, posix=True)
-    except ValueError:
-        toks = seg.split()
-    # The command word: skip leading VAR=value assignments and wrappers.
-    i = 0
-    while i < len(toks) and (re.match(r"^\w+=", toks[i]) or toks[i] in ("sudo", "env", "command", "exec", "nohup", "time", "xargs")):
-        i += 1
-    if i < len(toks) and os.path.basename(toks[i]) == "rm":
-        if any(is_recursive_flag(x) for x in toks[i + 1:] if x != "--"):
-            recursive = True
-if not recursive:
-    sys.exit(0)
+if verdict != "rm":
+    deny(f"recursive delete refused: {verdict}. Only one plain rm of an allowed path passes this guard")
 
 # A recursive rm: allow only a single plain `rm <flags> <paths>` under ROOT.
 if re.search(r"[;&|`\n<>*?\[\]{}~]|\$", cmd):
