@@ -1,0 +1,5 @@
+{{- if eq .chezmoi.hostname "GGFRLTA056" -}}
+{{ include ".hosts/atuin-config.GGFRLTA056.toml" }}
+{{- else -}}
+{{ include ".hosts/atuin-config.toml" }}
+{{- end -}}

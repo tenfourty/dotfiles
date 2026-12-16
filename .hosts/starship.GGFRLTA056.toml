@@ -1,0 +1,44 @@
+# Starship config — practical enhancements
+
+[gcloud]
+disabled = true
+
+[hostname]
+ssh_only = true
+format = "[$hostname]($style) "
+style = "bold dimmed white"
+
+[directory]
+truncation_length = 2
+truncate_to_repo = true
+fish_style_pwd_dir_length = 1
+
+[cmd_duration]
+min_time = 2_000
+format = " took [$duration]($style)"
+
+[python]
+format = " via [🐍 $version]($style)"
+detect_extensions = []
+
+[package]
+format = " [$symbol$version]($style)"
+
+[time]
+disabled = false
+format = " [$time]($style)"
+time_format = "%H:%M"
+
+[status]
+disabled = false
+format = "[$symbol$status]($style) "
+
+[jobs]
+threshold = 1
+format = " [$symbol$number]($style)"
+
+[battery]
+disabled = false
+[[battery.display]]
+threshold = 20
+style = "bold red"

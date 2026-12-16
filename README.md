@@ -97,6 +97,15 @@ age-encrypted includes, `~/.config/git/work-gg.inc` (work identity, signing, gh
 helper) and `~/.config/git/forge.inc` (forge credentials, per-remote identity).
 Without the age identity those two are skipped rather than failing the apply.
 
+Files that differ between the xps13 and the Mac (GGFRLTA056) are templates that
+`include` one copy from `.hosts/` by hostname (`name.toml` for the xps13,
+`name.GGFRLTA056.toml` for the Mac; `.age` copies go through `decrypt`): Claude
+Code's `settings.json`, `.ssh/config`, atuin, starship and topgrade. chezmoi
+ignores `.hosts/` itself, as it does any dot-folder. Edit the copy in `.hosts/`,
+not the template; `chezmoi re-add` does not work on these. Files only the Mac
+has (`.zshrc`, `.zprofile`, `.tmux.conf`, git's global ignore, gh, herdr and
+two Claude Code scripts) are ignored on every other host.
+
 ```sh
 brew install chezmoi age git-delta
 chezmoi init --source ~/repos/dotfiles     # clone lives with the other repos

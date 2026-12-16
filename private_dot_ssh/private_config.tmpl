@@ -1,0 +1,5 @@
+{{- if eq .chezmoi.hostname "GGFRLTA056" -}}
+{{ include ".hosts/ssh-config.GGFRLTA056.age" | decrypt }}
+{{- else -}}
+{{ include ".hosts/ssh-config.age" | decrypt }}
+{{- end -}}

@@ -1,0 +1,5 @@
+{{- if eq .chezmoi.hostname "GGFRLTA056" -}}
+{{ include ".hosts/topgrade.GGFRLTA056.toml" }}
+{{- else -}}
+{{ include ".hosts/topgrade.toml" }}
+{{- end -}}

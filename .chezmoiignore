@@ -20,8 +20,11 @@ me
 
 # SSH private keys must never enter the repo, encrypted or otherwise. The
 # public key and config are fine and are managed; the private half is not.
+# The managed public key is the xps13's: the Mac keeps its own, so it is skipped there.
 .ssh/id_*
+{{- if ne .chezmoi.os "darwin" }}
 !.ssh/id_*.pub
+{{- end }}
 .ssh/cm-*
 
 # Repo documentation, not dotfiles. Without this, chezmoi apply would write
@@ -62,17 +65,20 @@ etc-repos
 30-flatpak.sh
 40-user-tools.sh
 
-# Per-machine: this Mac's SSH uses Secretive + owl (see ~/docs/ssh-agent-setup.md),
-# and its public key is not the xps13's.
-.ssh
 
-# Not yet reconciled with the Mac's live versions.
-.claude/settings.json
+# The Mac's Claude Code runs ~/.claude/statusline-command.sh, not this one.
 .claude/statusline.sh
+# Herdr writes and upgrades its own hook (HERDR_INTEGRATION_VERSION): managing it would fight Herdr.
 .claude/hooks/herdr-agent-state.sh
+
+{{- if ne .chezmoi.hostname "GGFRLTA056" }}
+# Per-host files (templates picking a copy from .hosts/): only GGFRLTA056 has a Mac copy.
+.claude/settings.json
 .config/atuin
 .config/starship.toml
 .config/topgrade.toml
+.ssh
+{{- end }}
 {{- end }}
 
 {{- if not (stat (joinPath .chezmoi.homeDir ".config/chezmoi/key.txt")) }}
@@ -102,9 +108,15 @@ Library
 {{- end }}
 
 {{- if ne .chezmoi.hostname "GGFRLTA056" }}
-# This work Mac's own zsh setup (owl, the GitGuardian vault, quarterdeck, mbx); age-encrypted because it names
-# work hosts. Managed only on GGFRLTA056.
+# This work Mac's own files, managed only on GGFRLTA056. .zshrc is age-encrypted because it names work hosts.
 .zshrc
+.zprofile
+.tmux.conf
+.config/git/ignore
+.config/gh
+.config/herdr
+.claude/statusline-command.sh
+.claude/hooks/guard-recursive-rm.py
 {{- end }}
 
 # The ggshield scan's installer package (root-installed scripts and their tests): kept here for review, never deployed by chezmoi.

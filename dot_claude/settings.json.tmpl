@@ -1,0 +1,5 @@
+{{- if eq .chezmoi.hostname "GGFRLTA056" -}}
+{{ include ".hosts/claude-settings.GGFRLTA056.json.age" | decrypt }}
+{{- else -}}
+{{ include ".hosts/claude-settings.json" }}
+{{- end -}}

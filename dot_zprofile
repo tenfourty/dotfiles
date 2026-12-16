@@ -1,0 +1,15 @@
+
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# Added by OrbStack: command-line tools and integration
+# This won't be added again if you remove it.
+source ~/.orbstack/shell/init.zsh 2>/dev/null || :
+
+# cove local-ci: rustup toolchain precedence (setup-vm.sh)
+__covep=":$PATH:"; __covep="${__covep//:$HOME\/.cargo\/bin:/:}"; __covep="${__covep#:}"; __covep="${__covep%:}"; export PATH="$HOME/.cargo/bin${__covep:+:$__covep}"; unset __covep
+[ -d "$HOME/.local/share/mbx-vault/bin" ] && export PATH="$HOME/.local/share/mbx-vault/bin:$PATH"  # mbx with the vault-held shared cache key, ahead of rustup (decision d_01M9AJ4H0GXBWXJNQ2GVBDWXF3; undo: delete this line)
+
+# GitGuardian vault for login shells, so the hc (Herdr) core picks up the vault proxy when it captures the login
+# environment at start (interactive shells also run `vault init` from .zshrc, for its prompt hooks). Jeremy, 8 Dec 2026.
+[ -x /Applications/GitGuardian.app/Contents/MacOS/GitGuardian ] && eval "$(/Applications/GitGuardian.app/Contents/MacOS/GitGuardian vault init)"
+[ -r "$HOME/.local/share/gg-ca-dedupe.sh" ] && . "$HOME/.local/share/gg-ca-dedupe.sh"

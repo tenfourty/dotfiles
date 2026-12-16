@@ -1,0 +1,29 @@
+onboarding = false
+# herdr configuration — https://herdr.dev
+# 2026-08-01: removed mirror-aware keybindings (herdr-mirror plugin disabled);
+# native keys restored to their defaults.
+
+[keys]
+new_workspace = "prefix+shift+n"
+new_tab = "prefix+c"
+split_vertical = "prefix+v"
+split_horizontal = "prefix+minus"
+
+[ui]
+show_agent_labels_on_pane_borders = true
+
+status_indicators = "symbols"
+[ui.toast]
+delivery = "herdr"
+
+[theme]
+name = "terminal"
+auto_switch = false
+
+[ui.sound]
+enabled = false
+
+[ui.sidebar]
+
+[ui.sidebar.agents]
+rows = [["state_icon", "machine", "workspace", "tab"], ["agent"], ["state_text"]]
