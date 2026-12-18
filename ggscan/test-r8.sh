@@ -18,6 +18,11 @@ case $V in r7) TREE=$(cd "$SRC/../ggshield-hooks-src.r7" && pwd -P) ;; r8) TREE=
 W=${2:-/tmp/qd-scratch/prepush-r8/t-$V}
 [ "$(id -u)" -ne 0 ] || { echo "run as the user, not root" >&2; exit 2; }
 [ -z "${ONLY:-}" ] && rm -rf "$W"; mkdir -p "$W" || exit 2
+# round 34 (18 Dec 2026): a full run takes ~45 min of awake time, and an idle Mac sleeps (pmset: "Idle Sleep" at the start of row 5a, then a
+# 15-minute dark-wake cycle in which the suite got a few seconds of CPU). The 15 Dec run "hung" after row 5a for that reason: nothing was
+# stuck, the machine was asleep and the 900 s cap was measured against a clock that stopped. Hold an idle-sleep assertion for the life of this
+# script (-i alone is not enough: measured, a dark wake ends in "Maintenance Sleep" despite it; -s holds on AC power; caffeinate exits by itself when this shell does); no setting of the machine is changed.
+[ -x /usr/bin/caffeinate ] && { /usr/bin/caffeinate -i -s -w $$ </dev/null >/dev/null 2>&1 & }
 pass=0; fail=0
 ok() { pass=$((pass+1)); echo "PASS $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
