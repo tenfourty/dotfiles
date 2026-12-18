@@ -6,6 +6,9 @@
 #    C1 a clean commit passes; C2 a planted secret is refused; C3 a scan error (the stub's server error: exit 0 with an Error: line) is refused [red-on-old];
 #    C4 a repo's own .gitguardian.yaml with exit_zero: true still gets scanned and refused [red-on-old]; C5 no ggshield in the tool folder refuses [red-on-old];
 #    C6 a first commit (unborn HEAD) is scanned and a planted secret refused; C7 an empty commit (tree equals HEAD's) passes with no scan
+# H  (runcove-0cn27.256.8) a half-config (hook.ggscan.event without hook.ggscan.command) in the system git file or ~/.gitconfig: before the install a push to a
+#    file:// remote never lands unscanned (H0-H2); apply-user.sh leaves neither key (H3, as since round 27) and the pushes are scanned once and refused or pass (H4-H5);
+#    with no /etc/gitconfig at all a planted secret still never lands (H6). The real /opt/homebrew/etc/gitconfig is never touched: a scratch file stands in for it.
 # Runs a TEST COPY of the hooks folder with a stub ggshield (the real one needs the vault proxy). No sudo, no install, no network; the real git configs are not touched.
 V=${1:?r33 or old}
 SRC=$(cd "$(dirname "$0")" && pwd -P)
@@ -113,5 +116,47 @@ row C6B-FIRST-CLEAN green-both "a clean first commit passes (rc $RC, scans $SCAN
 COMMITARGS=--allow-empty; commit C7; COMMITARGS=
 row C7-EMPTY green-both "a commit whose staged tree is HEAD's has nothing to scan and passes (rc $RC, scans $SCANS)" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 0 ]' _ "$RC" "$SCANS"
 
+# ---- H: runcove-0cn27.256.8: a half-config (hook.ggscan.event without hook.ggscan.command) in Homebrew git's system file or ~/.gitconfig is never left behind by
+# apply-user.sh, and a push to a file:// remote with that half-config is scanned or refused, never passed unscanned. The real /opt/homebrew/etc/gitconfig is not touched:
+# a scratch file stands in for it (GIT_CONFIG_SYSTEM, as in test-r27.sh), and ETCSC for the root-owned /etc/gitconfig.
+OLDHOME=${INPUTS:-${TMPDIR:-/tmp}/ggscan-inputs-r6}
+[ -f "$OLDHOME/zshenv.orig" ] || sh "$SRC/fixtures-r6/make-inputs.sh" "$OLDHOME" || { echo "cannot build the fake home inputs in $OLDHOME" >&2; exit 2; }
+mkhome() { H=$W/$1; mkdir -p "$H/Library/LaunchAgents" "$H/Library/Application Support/ggshield"
+    cp -p "$OLDHOME/zshenv.orig" "$H/.zshenv"; sed "s|$OLDHOME/fakehome|$H|g" "$OLDHOME/plist.orig" > "$H/Library/LaunchAgents/dev.runcove.git-hookspath.plist"; cp -p "$OLDHOME/gitconfig.orig" "$H/.gitconfig"
+    SG=$W/sysgc-$1; printf '[credential]\n\thelper = osxkeychain\n' > "$SG"; }
+ETCSC=$W/etc-gitconfig; printf '# BEGIN ggshield-prepush\n[hook "ggscan"]\n\tevent = pre-push\n\tcommand = %s/ggshield-prepush-scan\n# END ggshield-prepush\n' "$HD" > "$ETCSC"
+ETCOPT=; ! grep -q -- '--etc-gitconfig' "$TREE/apply-user.sh" || ETCOPT="--etc-gitconfig $ETCSC"
+apply() { sh "$TREE/apply-user.sh" --prefix "$HD" --home "$H" --no-launchctl --system-gits "$BREW" --git-env GIT_CONFIG_SYSTEM="$SG" $ETCOPT > "$W/$1.log" 2>&1 </dev/null; }
+URL=$W/rem.git; PD=$W/pd
+g init -q -b main --bare "$URL" && g init -q -b main "$PD" && g -C "$PD" config user.email t@t && g -C "$PD" config user.name t && g -C "$PD" config commit.gpgsign false \
+    && g -C "$PD" remote add origin "$URL" && echo base > "$PD/a.txt" && g -C "$PD" add -A && g -C "$PD" commit -q --no-verify -m base && g -C "$PD" push -q --no-verify origin main || { echo "H fixture failed" >&2; exit 2; }
+pn=0
+# hpush ROW [secret]: one new commit on main (no hooks run for the commit itself), then a push to file://$URL from a cleared environment holding HOME=$H and the scratch system file; sets RC, SCANS, MOVED
+hpush() { local r=$1; pn=$((pn+1)); : > "$W/logs/$r.scan"; g -C "$PD" reset -q --hard origin/main
+    if [ "${2:-}" = secret ]; then echo "PLANTED-SECRET-MARKER h$pn" > "$PD/h$pn.txt"; else echo "h$pn" > "$PD/h$pn.txt"; fi
+    g -C "$PD" add -A && g -C "$PD" commit -q --no-verify -m "h$pn"; HB=$(g -C "$URL" rev-parse refs/heads/main)
+    ( cd "$PD" && g remote set-url origin "file://$URL" && env -i PATH="$STUB:$GITPATH" HOME="$H" TMPDIR="$W/tmp" SCANLOG="$W/logs/$r.scan" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_SYSTEM="$SG" "$BREW" push origin main ) > "$W/logs/$r.out" 2>&1 </dev/null
+    RC=$?; SCANS=$(grep -c '^scan$' "$W/logs/$r.scan"); HA=$(g -C "$URL" rev-parse refs/heads/main); MOVED=no; [ "$HB" = "$HA" ] || MOVED=yes; }
+halfcfg() { git config --file "$H/.gitconfig" hook.ggscan.event pre-push; git config --file "$SG" hook.ggscan.event pre-push; }
+aborted() { grep -q 'must be configured' "$W/logs/$1.out"; }
+# H1: before the install, with the half-config in both files: a secret never goes out unscanned (it is refused, or scanned and refused), a clean push is scanned or refused
+mkhome h1; halfcfg
+row H0-PRECONDITION green-both "the fixture has hook.ggscan.event and no hook.ggscan.command in the system file and ~/.gitconfig" bash -c 'for f in "$1" "$2"; do git config --file "$f" --get-all hook.ggscan.event >/dev/null && ! git config --file "$f" --get-all hook.ggscan.command >/dev/null 2>&1 || exit 1; done' _ "$H/.gitconfig" "$SG"
+hpush H1 secret
+row H1-HALF-SECRET green-both "half-config, NOT yet installed: a push of a planted secret to a file:// remote never lands (rc $RC, $SCANS scan(s), remote moved: $MOVED)" bash -c '[ "$1" -ne 0 ] && [ "$2" = no ]' _ "$RC" "$MOVED"
+hpush H2
+row H2-HALF-CLEAN green-both "half-config, NOT yet installed: a clean push is scanned (then landed) or refused, never landed with 0 scans (rc $RC, $SCANS scan(s), remote moved: $MOVED)" bash -c '[ "$3" = no ] || [ "$2" -ge 1 ]' _ "$RC" "$SCANS" "$MOVED"
+# H3: apply-user.sh removes the lone event from both files (and leaves neither key), then the same pushes are scanned: clean passes once, a secret is refused
+apply h1; ARC=$?
+row H3-APPLY-REMOVES green-both "apply-user.sh (rc $ARC) leaves neither hook.ggscan.event nor hook.ggscan.command in ~/.gitconfig or the system file" bash -c '[ "$3" -eq 0 ] && ! git config --file "$1" --get-regexp "^hook[.]ggscan[.]" >/dev/null 2>&1 && ! git config --file "$2" --get-regexp "^hook[.]ggscan[.]" >/dev/null 2>&1' _ "$H/.gitconfig" "$SG" "$ARC"
+hpush H4
+row H4-AFTER-CLEAN green-both "after the install: a clean push to a file:// remote is scanned once and lands, no abort (rc $RC, $SCANS scan(s))" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ] && [ "$3" = yes ]' _ "$RC" "$SCANS" "$MOVED"
+hpush H5 secret
+row H5-AFTER-SECRET green-both "after the install: a planted secret is scanned once and refused with the scan's message, not the abort (rc $RC, $SCANS scan(s), remote moved: $MOVED)" bash -c '[ "$1" -ne 0 ] && [ "$2" -eq 1 ] && [ "$3" = no ]' _ "$RC" "$SCANS" "$MOVED"
+# H6: the half-config is only the event, with a command-less system file that has no include (a Homebrew git on a Mac whose /etc/gitconfig is absent): still never unscanned
+mkhome h6; halfcfg; rm -f "$ETCSC"
+apply h6; ARC=$?
+hpush H6 secret
+row H6-NO-ETC-SECRET green-both "no /etc/gitconfig at all (apply rc $ARC): a planted secret never lands (rc $RC, $SCANS scan(s), remote moved: $MOVED)" bash -c '[ "$1" -ne 0 ] && [ "$2" = no ]' _ "$RC" "$MOVED"
 echo "== $V: $pass PASS $fail FAIL"
 [ "$fail" -eq 0 ]
