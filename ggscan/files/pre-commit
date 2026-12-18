@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# ggshield-hook-version: 1
+# ggshield-hook-version: 2 (round 33: the commit scan runs through the judge)
 # 20 Nov 2026 (hookchain): the repo's own pre-commit is found by ggshield-hookchain.sh (the repo's own core.hooksPath, else
 # <git-common-dir>/hooks), no longer only <git-common-dir>/hooks. Undo: pre-commit.before-hookspath-2026-11-20.
 
@@ -19,4 +19,15 @@ if [ -n "$_gh_hook" ]; then
     fi
 fi
 
-ggshield secret scan pre-commit "$@"
+# Round 33 (runcove-0cn27.256.2): the commit-time scan is the push scan's own file, started as ggshield-staged-scan (a symlink beside it): the same judge, the
+# pinned empty config (a repo's own .gitguardian.yaml cannot switch it off) and a refusal on any error (a server error, signed out, a missing tool). Before
+# round 33 this ran `ggshield secret scan pre-commit` bare, which let a commit through on a scan error or a repo config with exit_zero.
+if [ ! -x "$_gh_lib/ggshield-staged-scan" ]; then
+    echo "ggshield: $_gh_lib/ggshield-staged-scan is missing, so the commit is refused" >&2
+    exit 1
+fi
+if ! "$_gh_lib/ggshield-staged-scan" </dev/null; then
+    echo 'ggshield: the commit scan refused this commit (its messages say push: it is the same scan as the push scan)' >&2
+    exit 1
+fi
+exit 0

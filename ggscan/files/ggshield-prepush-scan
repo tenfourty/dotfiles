@@ -120,7 +120,14 @@ _ggshield_vp=$(_ggshield_vault_proxy) || _ggshield_vp=
 for _v in $(env | grep -oE '^(GIT_(SSH|SSH_COMMAND|SSH_VARIANT|PROXY_COMMAND|SSL_[A-Z_]+|ASKPASS|CURL_[A-Z_]+|TRACE_CURL[A-Z_]*|TRACE_REDACT|HTTP_[A-Z_]+|PROXY_SSL_[A-Z_]+|ALLOW_PROTOCOL|PROTOCOL_FROM_USER|NAMESPACE|REDIRECT_STDIN|REDIRECT_STDOUT|REDIRECT_STDERR|FLUSH)|SSH_ASKPASS|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|[A-Za-z]*_[Pp][Rr][Oo][Xx][Yy]|[Pp][Rr][Oo][Xx][Yy])='); do unset "${_v%=}"; done
 unset _v
 
-if ! _ggshield_refs=$(cat); then
+# Round 33 (runcove-0cn27.256.2): the commit-time scan is THIS file, started under the name ggshield-staged-scan (a symlink beside it; the forced
+# pre-commit runs it), so it has the same tool lookup, git pin, allowlisted environment, pinned empty config and judge as the push scan, and refuses on any
+# error. It reads no ref lines: it scans what the index would commit (see the block after the remote listing). The mode comes from the name this file was
+# started under ($0), never from an argument: a push's arguments are a remote's name and URL, which a repository chooses.
+case ${0##*/} in ggshield-staged-scan) _ggshield_staged=1 ;; *) _ggshield_staged= ;; esac
+if [ -n "$_ggshield_staged" ]; then
+    _ggshield_refs=
+elif ! _ggshield_refs=$(cat); then
     echo 'ggshield: cannot read the pushed ref lines, so the push is refused' >&2
     exit 1
 fi
@@ -325,6 +332,36 @@ if [ -n "${2:-}" ]; then
     fi
     # one ^<sha> per distinct commit present here ("... missing" lines have spaces and are dropped)
     _ggshield_not_remotes=$(printf '%s\n' "$_ggshield_have" | awk '/^[0-9a-f]+$/ && !seen[$0]++ { printf "%s^%s", sep, $0; sep = " " }')
+fi
+# Round 33, staged mode (the commit-time scan): the index is written as a tree and a commit on top of HEAD (no parent when HEAD is unborn), so the same range
+# machinery scans exactly what this commit adds: `<new commit> ^HEAD`. The commit is an unreferenced object that `git gc` collects; it is never signed
+# (git commit-tree signs only with -S) and carries a fixed identity. Any failure refuses. A tree equal to HEAD's adds nothing to scan.
+if [ -n "$_ggshield_staged" ]; then
+    _ggshield_sttree=$(git write-tree </dev/null 2>/dev/null) || _ggshield_sttree=
+    case ${#_ggshield_sttree} in 40 | 64) ;; *) _ggshield_sttree= ;; esac
+    case $_ggshield_sttree in '' | *[!0-9a-f]*)
+        echo 'ggshield: cannot write the staged changes as a tree, so the commit is refused' >&2
+        exit 1 ;;
+    esac
+    _ggshield_sthead=$(git rev-parse --verify -q 'HEAD^{commit}' </dev/null 2>/dev/null) || _ggshield_sthead=
+    if [ -n "$_ggshield_sthead" ] && [ "$(git rev-parse --verify -q "$_ggshield_sthead^{tree}" </dev/null 2>/dev/null)" = "$_ggshield_sttree" ]; then
+        echo "ggshield: the staged tree is HEAD's, nothing to scan"
+        exit 0
+    fi
+    _ggshield_stwho='GIT_AUTHOR_NAME=ggshield GIT_AUTHOR_EMAIL=ggshield@localhost GIT_COMMITTER_NAME=ggshield GIT_COMMITTER_EMAIL=ggshield@localhost'
+    if [ -n "$_ggshield_sthead" ]; then
+        _ggshield_stcommit=$(env $_ggshield_stwho git commit-tree "$_ggshield_sttree" -p "$_ggshield_sthead" -m staged </dev/null 2>/dev/null) || _ggshield_stcommit=
+    else
+        _ggshield_stcommit=$(env $_ggshield_stwho git commit-tree "$_ggshield_sttree" -m staged </dev/null 2>/dev/null) || _ggshield_stcommit=
+    fi
+    case ${#_ggshield_stcommit} in 40 | 64) ;; *) _ggshield_stcommit= ;; esac
+    case $_ggshield_stcommit in '' | *[!0-9a-f]*)
+        echo 'ggshield: cannot make a commit of the staged changes to scan, so the commit is refused' >&2
+        exit 1 ;;
+    esac
+    _ggshield_stzero=$(printf '%*s' "${#_ggshield_stcommit}" '' | tr ' ' 0)
+    _ggshield_refs="refs/heads/staged $_ggshield_stcommit refs/heads/staged ${_ggshield_sthead:-$_ggshield_stzero}"
+    [ -z "$_ggshield_sthead" ] || _ggshield_not_remotes="^$_ggshield_sthead"
 fi
 _ggshield_status=0
 _ggshield_loop_ran=

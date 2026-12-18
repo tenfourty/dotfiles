@@ -79,8 +79,9 @@ for h in $NAMES; do [ -f "$HK/$h" ] && [ -x "$HK/$h" ] || missing="$missing $h";
 if [ -z "$missing" ]; then ok "1 every hook name has an executable wrapper"; else bad "1 hook names with no wrapper" "$missing"; fi
 if [ -f "$HK/ggshield-hookchain.sh" ]; then ok "1 library present"; else bad "1 library missing"; fi
 # TC1 (round 3): the test copy is the folder under test with that ONE line of the scan rewritten and nothing else changed (names, modes, symlinks, bytes)
+# Round 33: ggshield-staged-scan is a symlink to the scan and diff -r follows it, so the one line shows twice (4 changed lines), and the link's target is compared as well.
 tcdiff=$(diff -r "$HK_SRC" "$HK" 2>&1 | grep -c '^[<>]'); tcls=$(cd "$HK_SRC" && find . | LC_ALL=C sort | tr '\n' ' ')
-if [ "$tcdiff" -eq 2 ] && [ "$tcls" = "$(cd "$HK" && find . | LC_ALL=C sort | tr '\n' ' ')" ] && diff -r "$HK_SRC" "$HK" 2>&1 | grep -q '^diff -r .*ggshield-prepush-scan'; then ok "TC1 the test copy differs from the folder under test in the scan's one tool-folder line only"; else bad "TC1 the test copy differs from the folder under test by more than the scan's one line" "$(diff -r "$HK_SRC" "$HK" 2>&1 | head -6 | tr '\n' '|')"; fi
+if [ "$tcdiff" -eq 4 ] && [ "$(readlink "$HK_SRC/ggshield-staged-scan")" = "$(readlink "$HK/ggshield-staged-scan")" ] && [ "$(readlink "$HK/ggshield-staged-scan")" = ggshield-prepush-scan ] && [ "$tcls" = "$(cd "$HK" && find . | LC_ALL=C sort | tr '\n' ' ')" ] && diff -r "$HK_SRC" "$HK" 2>&1 | grep -q '^diff -r .*ggshield-prepush-scan'; then ok "TC1 the test copy differs from the folder under test in the scan's one tool-folder line only"; else bad "TC1 the test copy differs from the folder under test by more than the scan's one line" "$(diff -r "$HK_SRC" "$HK" 2>&1 | head -6 | tr '\n' '|')"; fi
 if ! grep -v '^[[:space:]]*#' "$HK_SRC/ggshield-prepush-scan" | grep -q 'GGSHIELD_TOOL_DIRS'; then ok "TC2 the folder under test has no tool-folder override variable"; else bad "TC2 the folder under test reads GGSHIELD_TOOL_DIRS"; fi
 
 mkrepo() { # NAME -> sets W (worktree) and bare remote W.git
