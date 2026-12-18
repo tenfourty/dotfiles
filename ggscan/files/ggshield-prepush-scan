@@ -92,13 +92,14 @@ _ggshield_say() { printf '%s\n' "$*" | cat 2>/dev/null || :; }
 # Round 25 (10 Dec 2026): ggshield's stored key is a GitGuardian vault reference, and the vault's local HTTPS proxy fills in the value, so a ggshield
 # started without that proxy sends the bare reference and fails ("Invalid GitGuardian API key"). _ggshield_vault_proxy therefore lets ONE proxy value
 # through, as HTTPS_PROXY only: the vault's local form, exactly `http://gitguardian:TOKEN@127.0.0.1:PORT` (optional single trailing `/`; TOKEN one or
-# more characters of A-Z a-z 0-9 . _ ~ - (round 30; before it: any but @ / : or whitespace); PORT 1 to 5 digits), taken from HTTPS_PROXY, else https_proxy when HTTPS_PROXY is unset. Any other
+# more characters of A-Z a-z 0-9 . _ ~ - (round 30; before it: any but @ / : or whitespace); PORT 1 to 5 digits), taken from HTTPS_PROXY, else https_proxy when HTTPS_PROXY is unset; round 33: when both are set and differ nothing is taken (git lets the lower-case one win, so the upper-case value is not the one git would use). Any other
 # value (another host or user, localhost, ::1, a path, a query, a second @, a second proxy) passes nothing, as before round 25. No CA variable
 # (REQUESTS_CA_BUNDLE, SSL_CERT_FILE, CURL_CA_BUNDLE), no NO_PROXY, ALL_PROXY or HTTP_PROXY is ever passed: TLS is still checked against the system
 # store, so a fake local proxy cannot answer "clean" without a certificate the system trusts. The value carries a token: it is never printed.
 # Prints the value and returns 0 when it is the vault's form, prints nothing and returns 1 otherwise. It is read ONCE, here, before the loop below
 # unsets every proxy variable of this process (git's own remote listing must not use it); _ggshield_clean hands the saved copy to the children.
 _ggshield_vault_proxy() {
+    if [ "${HTTPS_PROXY+x}" = x ] && [ "${https_proxy+x}" = x ] && [ "$HTTPS_PROXY" != "$https_proxy" ]; then return 1; fi
     if [ "${HTTPS_PROXY+x}" = x ]; then _vp=$HTTPS_PROXY; elif [ "${https_proxy+x}" = x ]; then _vp=$https_proxy; else return 1; fi
     _vp_nl='
 '
@@ -311,8 +312,9 @@ if [ -n "${2:-}" ]; then
         exit 1
     fi
     # macOS has no timeout(1): python3 kills git after 60 s, which raises and so fails the command (push refused).
-    # Round 30 (10 Dec 2026, security's conditions): an https:// remote whose credential helper hands git a vault REFERENCE is listed through the vault's proxy
-    # (the same exactly-matched value as round 25, validated above), given to this one child as HTTPS_PROXY only. HTTP_PROXY, ALL_PROXY, NO_PROXY and every other
+    # Round 30 (10 Dec 2026, security's conditions): every https:// remote is listed through the vault's proxy whenever the vault value is set
+    # (round 33 wording: the code never looks at the remote's credential, so a remote with no vault reference in its helper is proxied too; the value is the same
+    # exactly-matched one as round 25, validated above), given to this one child as HTTPS_PROXY only. HTTP_PROXY, ALL_PROXY, NO_PROXY and every other
     # proxy variable (any case) were dropped at the top of this file, so NO_PROXY cannot make the listing go direct. `-c http.proxy=` (empty) is then NOT passed
     # for that listing: git hands an empty http.proxy to curl as CURLOPT_PROXY "", which switches the environment's proxy off; the transport check above has
     # already refused every http.* / remote.*.proxy key at any scope, so nothing else can set one. TLS is unchanged (http.sslVerify=true, the system trust store,

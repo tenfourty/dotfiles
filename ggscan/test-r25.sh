@@ -63,7 +63,9 @@ scan K5 HTTPS_PROXY=http://gitguardian:Tk-1.a_b~Z@127.0.0.1:54321; row K5-TOKEN-
 scan K1 HTTPS_PROXY="$VAULT";            row K1-VAULT-FORM red-on-old "HTTPS_PROXY in the vault form reaches ggshield (set, value not logged)" kept K1
 scan K2 HTTPS_PROXY="$VAULT/";           row K2-TRAILING-SLASH red-on-old "one trailing slash is kept" kept K2
 scan K3 https_proxy="$VAULT";            row K3-LOWERCASE-ONLY red-on-old "lowercase https_proxy alone, vault form, arrives as HTTPS_PROXY" kept K3
-scan K4 HTTPS_PROXY="$VAULT" https_proxy=http://evil.example:1; row K4-UPPER-WINS green-both "valid HTTPS_PROXY with another lowercase value: kept (HTTPS_PROXY is the one taken)" kept K4
+# round 33 (security, 13 Dec): git lets the lower-case https_proxy win over HTTPS_PROXY, so when both are set and differ the vault value is NOT passed (before: HTTPS_PROXY was taken, K4 asserted "kept")
+scan K4 HTTPS_PROXY="$VAULT" https_proxy=http://evil.example:1; row K4-BOTH-DIFFER red-on-old "valid HTTPS_PROXY with another lowercase value: dropped (both set and different)" dropped K4
+scan K7 HTTPS_PROXY="$VAULT" https_proxy="$VAULT"; row K7-BOTH-EQUAL green-both "HTTPS_PROXY and https_proxy both the same vault value: kept" kept K7
 n=0
 rej() { n=$((n+1)); scan "D$n" "$1"; row "D$n-REJECT" "${3:-green-both}" "dropped: $2" dropped "D$n"; }
 rej HTTPS_PROXY=http://gitguardian:T@evil.example:1234 "another host"

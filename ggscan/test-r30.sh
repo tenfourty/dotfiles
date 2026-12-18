@@ -151,9 +151,12 @@ row S1-HTTPS-LISTS red-on-old "https remote, vault proxy: the listing gets HTTPS
 scan S2 "$HTTPSURL" https_proxy="$VAULT"
 row S2-LOWERCASE red-on-old "lowercase https_proxy alone (vault form) reaches the listing as HTTPS_PROXY" goes S2 'scheme=https proxy=yes match=yes emptyc=no others=none$'
 scan S3 "$HTTPSURL" HTTPS_PROXY="$VAULT" HTTP_PROXY="$VAULT" http_proxy="$VAULT" ALL_PROXY="$VAULT" all_proxy="$VAULT" NO_PROXY=forge.test,127.0.0.1 no_proxy=forge.test \
-    https_proxy=http://evil.example:1 Https_Proxy=http://evil.example:2 FTP_PROXY=http://evil.example:3 GIT_PROXY_COMMAND=/x CURL_CA_BUNDLE=/x/ca.pem SSL_CERT_FILE=/x/ca.pem
-row S3-ONLY-HTTPS_PROXY red-on-old "with HTTP_PROXY, ALL_PROXY, NO_PROXY (both cases), a second https_proxy, FTP_PROXY set: the child sees exactly one proxy variable, HTTPS_PROXY" \
+    https_proxy="$VAULT" Https_Proxy=http://evil.example:2 FTP_PROXY=http://evil.example:3 GIT_PROXY_COMMAND=/x CURL_CA_BUNDLE=/x/ca.pem SSL_CERT_FILE=/x/ca.pem
+row S3-ONLY-HTTPS_PROXY red-on-old "with HTTP_PROXY, ALL_PROXY, NO_PROXY (both cases), a second https_proxy (round 33: the SAME vault value, a different one drops both: S3B), FTP_PROXY set: the child sees exactly one proxy variable, HTTPS_PROXY" \
     goes S3 'scheme=https proxy=yes match=yes emptyc=no others=none$'
+scan S3B "$HTTPSURL" HTTPS_PROXY="$VAULT" https_proxy=http://evil.example:1
+row S3B-BOTH-DIFFER red-on-old "round 33: HTTPS_PROXY the vault value and a different lower-case https_proxy (git lets that one win): no proxy is passed, the listing is direct with the empty http.proxy" \
+    refused S3B 'proxy=no match=no emptyc=yes others=none$'
 scan S4 "$HTTPSURL" HTTPS_PROXY=http://evil.example:1
 row S4-NON-VAULT green-both "a non-vault proxy value is dropped: listing without any proxy and with the empty http.proxy (direct); a forge needing the proxy refuses" \
     refused S4 'scheme=https proxy=no match=no emptyc=yes others=none$'
@@ -169,7 +172,11 @@ row S9-NO-LEAK green-both "the token string is in no output of the scan, no ggsh
 
 # real git (no shim): which proxy setting wins, and that the proxy is reached but a certificate the system does not trust is refused
 scan R1 "$HTTPSURL" SHIMOFF=1 HTTPS_PROXY="$VAULT"
-real_proxied() { [ "$RC" -ne 0 ] && ! ran "$1" && grep -q "^CONNECT forge.test:$TLSPORT " "$W/px.log" && grep -q '^tls-handshake-failed' "$W/tls.log" && ! grep -q '^tls-request [^[:space:]]' "$W/tls.log"; }
+# The refused certificate shows in tls.log in one of two forms, by TLS library. macOS (Secure Transport / LibreSSL builds): the server's handshake fails, tls.py logs
+# "tls-handshake-failed". Linux / OpenSSL: the client sends its alert only after the server's handshake call has returned, so wrap_socket succeeds, recv gets EOF or a reset, and
+# tls.py logs "tls-request " with an EMPTY request line (never a "tls-handshake-failed"). Either form means the certificate was refused; a request line with text never does
+# (the last condition).
+real_proxied() { [ "$RC" -ne 0 ] && ! ran "$1" && grep -q "^CONNECT forge.test:$TLSPORT " "$W/px.log" && { grep -q '^tls-handshake-failed' "$W/tls.log" || grep -qx 'tls-request ' "$W/tls.log"; } && ! grep -q '^tls-request [^[:space:]]' "$W/tls.log"; }
 row R1-REAL-PROXY-REACHED-CERT-REFUSED red-on-old "real git: the listing reaches the proxy (CONNECT), the untrusted certificate is refused (handshake fails, no request reaches the server), the push is refused" real_proxied R1
 scan R2 "$HTTPSURL" SHIMOFF=1 HTTPS_PROXY="$VAULT" NO_PROXY=forge.test no_proxy=forge.test
 row R2-REAL-NO_PROXY red-on-old "real git: NO_PROXY naming the forge does not make the listing go direct" real_proxied R2
