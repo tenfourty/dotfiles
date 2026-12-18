@@ -119,6 +119,10 @@ fresh; cainit; caenv "$T/home/Library/Application Support/com.gitguardian.deskto
 if [ "${DRIFT_ONLY:-}" = ca ]; then echo "== $ok PASS, $bad FAIL (DRIFT_ONLY=ca)"; [ "$bad" -eq 0 ]; exit; fi
 alarm "tampered file" 'echo "# x" >> "$T/root/ggshield-hookchain.sh"' 'ggshield-hookchain.sh: sha-256'
 alarm "tampered symlink" 'rm "$T/root/commit-msg"; ln -s pre-push "$T/root/commit-msg"' 'commit-msg: points at'
+# round 33 (runcove-0cn27.256.11): a pinned file whose hash comes back empty is named "unreadable (pinned <sha>)", still a finding, and never "sha-256 is , pinned"
+alarm "round 33: an unreadable pinned file" 'chmod 000 "$T/root/ggshield-judge.py"' 'ggshield-judge.py: unreadable (pinned [0-9a-f]\{64\})'
+fresh; chmod 000 "$T/root/ggshield-judge.py"; run >/dev/null; grep -q 'sha-256 is ,' "$T/out"; chk $? 1 "round 33: an unreadable file never prints 'sha-256 is ,'"; chmod 644 "$T/root/ggshield-judge.py"
+if [ "${DRIFT_ONLY:-}" = r33 ]; then echo "== $ok PASS, $bad FAIL (DRIFT_ONLY=r33)"; [ "$bad" -eq 0 ]; exit; fi
 alarm "group-writable file" 'chmod 664 "$T/root/ggshield-judge.py"' 'group- or other-writable'
 alarm "other-writable file" 'chmod 666 "$T/root/ggshield-judge.py"' 'group- or other-writable'
 alarm "group-writable folder" 'chmod 775 "$T/root"' 'group- or other-writable'

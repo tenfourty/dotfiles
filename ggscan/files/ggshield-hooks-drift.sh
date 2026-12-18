@@ -227,7 +227,10 @@ else
         printf '%s\n' "$n" >> "$names"
         if [ "$kind" = f ]; then
             if [ -L "$p" ] || [ ! -f "$p" ]; then d "$n: missing or not a regular file"; continue; fi
-            got=$(sha "$p"); [ "$got" = "$want" ] || d "$n: sha-256 is $got, pinned $want"
+            # round 33: a hash that comes back empty (an unreadable file, a shasum that failed or timed out) is "unreadable", not "sha-256 is , pinned ..."; either is a finding
+            got=$(sha "$p")
+            if [ -z "$got" ]; then d "$n: unreadable (pinned $want)"
+            else [ "$got" = "$want" ] || d "$n: sha-256 is $got, pinned $want"; fi
             if [ "$x" = x ]; then mode=755; else mode=644; fi
             [ "$(stat -f %Lp "$p")" = "$mode" ] || d "$n: mode is $(stat -f %Lp "$p"), pinned $mode"
             closed "$p"
