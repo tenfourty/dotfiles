@@ -9,6 +9,7 @@
 # H  (runcove-0cn27.256.8) a half-config (hook.ggscan.event without hook.ggscan.command) in the system git file or ~/.gitconfig: before the install a push to a
 #    file:// remote never lands unscanned (H0-H2); apply-user.sh leaves neither key (H3, as since round 27) and the pushes are scanned once and refused or pass (H4-H5);
 #    with no /etc/gitconfig at all a planted secret still never lands (H6). The real /opt/homebrew/etc/gitconfig is never touched: a scratch file stands in for it.
+# O  (runcove-0cn27.256.10) the hook's stdout closed (>&-) or a full non-blocking pipe: a clean push passes [red-on-old] (O1), a planted secret is still refused (O2).
 # Runs a TEST COPY of the hooks folder with a stub ggshield (the real one needs the vault proxy). No sudo, no install, no network; the real git configs are not touched.
 V=${1:?r33 or old}
 SRC=$(cd "$(dirname "$0")" && pwd -P)
@@ -158,5 +159,44 @@ mkhome h6; halfcfg; rm -f "$ETCSC"
 apply h6; ARC=$?
 hpush H6 secret
 row H6-NO-ETC-SECRET green-both "no /etc/gitconfig at all (apply rc $ARC): a planted secret never lands (rc $RC, $SCANS scan(s), remote moved: $MOVED)" bash -c '[ "$1" -ne 0 ] && [ "$2" = no ]' _ "$RC" "$MOVED"
+
+# ---- O: runcove-0cn27.256.10: the verdict comes from the scan, not from being able to print. With the hook's STDOUT closed (>&-) or a full non-blocking pipe, a clean push
+# passes and a planted secret is still refused (before round 33 bash kept a failed echo's text in its buffer, a $(...) child flushed it into the judge's verdict, and a clean
+# push was refused). A closed or full STDERR is r27's F rows. The scan is run as git runs it: ref line on stdin, remote name and URL as arguments.
+O=$W/o; OURL=$W/o.git
+g init -q -b main --bare "$OURL" && g init -q -b main "$O" && g -C "$O" config user.email t@t && g -C "$O" config user.name t && g -C "$O" config commit.gpgsign false && g -C "$O" remote add origin "$OURL" \
+    && echo base > "$O/a.txt" && g -C "$O" add -A && g -C "$O" commit -q --no-verify -m B && g -C "$O" push -q --no-verify origin main || { echo "O fixture failed" >&2; exit 2; }
+OB=$(g -C "$O" rev-parse HEAD)
+on=0; ZERO=0000000000000000000000000000000000000000
+# addo [secret]: one new commit directly on the base commit; sets LOC
+addo() { on=$((on+1)); g -C "$O" checkout -q -B work "$OB" || return 1; if [ "${1:-}" = secret ]; then echo "PLANTED-SECRET-MARKER $on" > "$O/p$on.txt"; else echo "k$on" > "$O/k$on.txt"; fi
+    g -C "$O" add -A && g -C "$O" commit -q --no-verify -m "k$on" && LOC=$(g -C "$O" rev-parse HEAD); }
+cat > "$W/fullpipe.py" <<'PYEOF'
+import os, sys, fcntl, subprocess
+which, cmd = sys.argv[1], sys.argv[2:]
+r, w = os.pipe()
+fcntl.fcntl(w, fcntl.F_SETFL, os.O_NONBLOCK)
+for size in (65536, 4096, 1):
+    try:
+        while True: os.write(w, b"x" * size)
+    except BlockingIOError: pass
+streams = {"1": {"stdout": w, "stderr": subprocess.DEVNULL}, "2": {"stderr": w, "stdout": subprocess.DEVNULL}}[which]
+sys.exit(subprocess.run(cmd, **streams).returncode)
+PYEOF
+# ohook ROW MODE: MODE = o-closed (stdout closed, stderr to a file) | o-full (stdout a full non-blocking pipe, stderr to a file); sets RC, SCANS and the stderr text in logs/ROW.err
+ohook() { local r=$1 m=$2; : > "$W/logs/$r.scan"
+    local base=(env -i PATH="$STUB:$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 TMPDIR="$W/tmp" SCANLOG="$W/logs/$r.scan" sh "$HD/ggshield-prepush-scan" origin "$OURL")
+    cd "$O" || return 2
+    case $m in
+    o-closed) printf 'refs/heads/feat %s refs/heads/feat %s\n' "$LOC" "$ZERO" | "${base[@]}" >&- 2>"$W/logs/$r.err" ;;
+    o-full) printf 'refs/heads/feat %s refs/heads/feat %s\n' "$LOC" "$ZERO" | python3 -I "$W/fullpipe.py" 1 "${base[@]}" 2>"$W/logs/$r.err" ;;
+    esac
+    RC=$?; SCANS=$(grep -c '^scan$' "$W/logs/$r.scan"); cd "$W" || return 2; }
+for m in o-closed o-full; do
+    addo; ohook "O1-$m" "$m"
+    row "O1-CLEAN-$m" red-on-old "stdout $m: a clean push passes (rc $RC, $SCANS scan), not refused by a failed print" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ]' _ "$RC" "$SCANS"
+    addo secret; ohook "O2-$m" "$m"
+    row "O2-SECRET-$m" green-both "stdout $m: a planted secret is still refused (rc $RC, $SCANS scan), never rc 0" bash -c '[ "$1" -ne 0 ] && [ "$2" -eq 1 ]' _ "$RC" "$SCANS"
+done
 echo "== $V: $pass PASS $fail FAIL"
 [ "$fail" -eq 0 ]

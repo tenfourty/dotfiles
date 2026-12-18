@@ -67,7 +67,7 @@ f dae9f4c6e2cc12b41d76b7b5dd64c9ce663d51cecee40d76451f4c3069a9c8af x ggshield-ho
 f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 23f0b69955d210f75b18c52f586736c723ae96e035e3c2d49fcc73052f87d60a - ggshield-precheck.py
-f 136f8fa4699b4f0f97033a35c2f158adbf7c70566046c4ac7e2997e87ba19619 x ggshield-prepush-scan
+f 7ead021b1f7b7e6b6baebca1ea2bb0fc86e8feff90f3a383717c7e5072b536e6 x ggshield-prepush-scan
 l ggshield-prepush-scan ggshield-staged-scan
 l ggshield-hookchain p4-changelist
 l ggshield-hookchain p4-post-changelist

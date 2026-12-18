@@ -85,6 +85,10 @@
 # before anything else runs, `cat` below included. Nothing the pusher exports changes it; the tool folders found below are put in front of it.
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH
 unset GIT_EXEC_PATH
+# Round 33 (runcove-0cn27.256.10): the scan's own words on stdout (a count, "no secrets found") never decide the verdict. A write bash cannot make (stdout closed, or a full
+# non-blocking pipe) leaves the text in bash's own buffer, and every $(...) child it forks later flushes that text into ITS stdout, which is the judge's verdict. So nothing is
+# written by this shell: the words go through a pipe to `cat`, a process of its own, and a failed print there is that process's, not ours.
+_ggshield_say() { printf '%s\n' "$*" | cat 2>/dev/null || :; }
 # Round 25 (10 Dec 2026): ggshield's stored key is a GitGuardian vault reference, and the vault's local HTTPS proxy fills in the value, so a ggshield
 # started without that proxy sends the bare reference and fails ("Invalid GitGuardian API key"). _ggshield_vault_proxy therefore lets ONE proxy value
 # through, as HTTPS_PROXY only: the vault's local form, exactly `http://gitguardian:TOKEN@127.0.0.1:PORT` (optional single trailing `/`; TOKEN one or
@@ -345,7 +349,7 @@ if [ -n "$_ggshield_staged" ]; then
     esac
     _ggshield_sthead=$(git rev-parse --verify -q 'HEAD^{commit}' </dev/null 2>/dev/null) || _ggshield_sthead=
     if [ -n "$_ggshield_sthead" ] && [ "$(git rev-parse --verify -q "$_ggshield_sthead^{tree}" </dev/null 2>/dev/null)" = "$_ggshield_sttree" ]; then
-        echo "ggshield: the staged tree is HEAD's, nothing to scan"
+        _ggshield_say "ggshield: the staged tree is HEAD's, nothing to scan"
         exit 0
     fi
     _ggshield_stwho='GIT_AUTHOR_NAME=ggshield GIT_AUTHOR_EMAIL=ggshield@localhost GIT_COMMITTER_NAME=ggshield GIT_COMMITTER_EMAIL=ggshield@localhost'
@@ -406,7 +410,7 @@ _ggshield_scan() (
     cat "$_ggshield_err" >&2
     case "$_rc:$_verdict" in
         0:clean)
-            echo 'ggshield: no secrets found'
+            _ggshield_say 'ggshield: no secrets found'
             return 0
             ;;
         2:skipped)
@@ -428,7 +432,7 @@ while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
         continue
     fi
     if _ggshield_is_zero "$_l_sha"; then
-        echo "ggshield: $_r_ref is deleted, nothing to scan"
+        _ggshield_say "ggshield: $_r_ref is deleted, nothing to scan"
         continue
     fi
     if ! GIT_NO_REPLACE_OBJECTS=1 git cat-file -e "$_l_sha^{commit}" </dev/null 2>/dev/null; then
@@ -457,10 +461,10 @@ while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
         continue
     fi
     if [ "$_count" -eq 0 ]; then
-        echo "ggshield: $_l_ref -> $_r_ref adds no commit the remote lacks, nothing to scan"
+        _ggshield_say "ggshield: $_l_ref -> $_r_ref adds no commit the remote lacks, nothing to scan"
         continue
     fi
-    echo "ggshield: scanning $_count commit(s) of $_l_ref -> $_r_ref"
+    _ggshield_say "ggshield: scanning $_count commit(s) of $_l_ref -> $_r_ref"
     # a configured diff.external replaces git's diff with whatever the command prints, an empty diff included (landed ggshield-scan.sh run_ggshield)
     git config --get-all diff.external </dev/null >/dev/null 2>&1; _rc=$?
     if [ "$_rc" -ne 1 ]; then

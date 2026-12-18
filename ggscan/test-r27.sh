@@ -212,7 +212,8 @@ for m in e-closed e-full o-closed o-full; do
     fn=$((fn+1))
     # A clean commit must still pass when STDERR cannot be written. When STDOUT cannot be written the scan is refused even for a clean commit (bash keeps the
     # failed echo's text in its buffer and the next $(...) child flushes it into the verdict: measured 10 Dec 2026, "scanning N commit(s)" inside the verdict).
-    # That is a false refusal (fails closed), outside this change; no row asserts a pass there, only the guard below.
+    # That is a false refusal (fails closed), outside this change; no row asserts a pass there, only the guard below. (Fixed in round 33: ggshield-prepush-scan's
+    # words on stdout go through _ggshield_say, and test-r33.sh rows O1/O2 assert the pass for a closed and a full stdout.)
     case $m in e-*) addcommit; hookw "F${fn}a" "$m"
         row "F${fn}a-CLEAN-$m" green-both "stream $m: a clean commit still runs the scan (rc $RC, $SCANS scan) and passes" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ]' _ "$RC" "$SCANS" ;; esac
     addcommit secret; hookw "F${fn}b" "$m"
