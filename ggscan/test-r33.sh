@@ -117,6 +117,27 @@ row C6B-FIRST-CLEAN green-both "a clean first commit passes (rc $RC, scans $SCAN
 COMMITARGS=--allow-empty; commit C7; COMMITARGS=
 row C7-EMPTY green-both "a commit whose staged tree is HEAD's has nothing to scan and passes (rc $RC, scans $SCANS)" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 0 ]' _ "$RC" "$SCANS"
 
+# C8/C9 (security's condition for the round-33 install): `git commit -a` and `git commit <path>` run pre-commit against git's TEMPORARY index (GIT_INDEX_FILE, which the
+# scan keeps through _ggshield_keep). The planted secret is ONLY in the working tree of a tracked file (nothing staged), so a scan of the real index would see nothing.
+# CM: the same two commits through a test copy whose staged tree is HEAD's tree (the scan sees the real index, with nothing of the commit's own staged state): the secret lands (rc 0), which is what C8/C9 guard
+# against (mutation check). NOTE: dropping GIT_INDEX_FILE from the scan's _ggshield_keep list is NOT the mutation that matters: that list only builds the judge's and ggshield's
+# environment, while `git write-tree` runs in the scan's own environment and inherits the variable; measured, the rows stay green without it (rc 1, refused). Likewise a write-tree that ignores GIT_INDEX_FILE fails closed (git cannot write that index as a tree: refused).
+HD3=$W/h3/ggshield-git-hooks; mkdir -p "$W/h3" && render_hooks_copy "$TREE/files" "$HD3" "$STUB:/usr/local/bin:/usr/bin" || exit 2
+if [ "$(grep -c '_ggshield_sttree=$(git write-tree </dev/null 2>/dev/null)' "$HD3/ggshield-prepush-scan")" = 1 ]; then
+    sed "s|_ggshield_sttree=\$(git write-tree </dev/null|_ggshield_sttree=\$(git rev-parse 'HEAD^{tree}' </dev/null|" "$HD3/ggshield-prepush-scan" > "$HD3/scan.mut" && cat "$HD3/scan.mut" > "$HD3/ggshield-prepush-scan" && rm -f "$HD3/scan.mut"
+    MUT=ok
+else MUT=nowritetree; fi
+wtonly() { echo "PLANTED-SECRET-MARKER wt $cn" >> "$D/a.txt"; }   # a tracked file changed in the working tree only: not staged
+for k in a:-a p:a.txt; do
+    id=${k%%:*}; args=${k#*:}; [ "$id" = a ] && lab='git commit -a' || lab='git commit a.txt'
+    HB=$(g -C "$D" rev-parse HEAD); wtonly; COMMITARGS=$args; commit "C8$id"; COMMITARGS=
+    row "C8$id-WT-ONLY" green-both "$lab with the secret only in the working tree (temporary index): refused (rc $RC, scans $SCANS), no commit" bash -c '[ "$1" -ne 0 ] && [ "$2" -eq 1 ] && [ "$(git -C "$3" rev-parse HEAD)" = "$4" ]' _ "$RC" "$SCANS" "$D" "$HB"
+    g -C "$D" checkout -q -- a.txt
+    HDSAVE=$HD; HD=$HD3; HB=$(g -C "$D" rev-parse HEAD); wtonly; COMMITARGS=$args; commit "CM$id"; COMMITARGS=; HD=$HDSAVE
+    row "CM$id-MUTATION" green-both "mutation check, $lab with the staged tree taken as HEAD's ($MUT): the secret LANDS (rc $RC), so C8$id is sensitive to it" bash -c '[ "$1" = ok ] && [ "$2" -eq 0 ] && [ "$(git -C "$3" rev-parse HEAD)" != "$4" ]' _ "$MUT" "$RC" "$D" "$HB"
+    g -C "$D" reset -q --hard HEAD~1 2>/dev/null; g -C "$D" reset -q --hard "$HB"
+done
+
 # ---- H: runcove-0cn27.256.8: a half-config (hook.ggscan.event without hook.ggscan.command) in Homebrew git's system file or ~/.gitconfig is never left behind by
 # apply-user.sh, and a push to a file:// remote with that half-config is scanned or refused, never passed unscanned. The real /opt/homebrew/etc/gitconfig is not touched:
 # a scratch file stands in for it (GIT_CONFIG_SYSTEM, as in test-r27.sh), and ETCSC for the root-owned /etc/gitconfig.
