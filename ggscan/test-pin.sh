@@ -25,8 +25,9 @@ GITPATH=/opt/homebrew/bin:/usr/bin:/bin
 A=$W/attacker; mkdir -p "$A"
 for t in ggshield python3; do printf '#!/bin/sh\necho "%s $*" >> "%s/ran"\nexit 0\n' "$t" "$W" > "$A/$t"; chmod 755 "$A/$t"; done
 # a remote and a repository whose push deletes a branch
+# Set-up commits read no machine git config: since round 33 the installed commit-time scan would run on them (and refuse, with no vault here).
 # The remote is made by a bare clone, never by a push: on a Mac with the scan installed, a set-up push would run the real hook (9 Dec 2026).
-git init -q -b main "$W/repo" && ( cd "$W/repo" && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one ) && git clone -q --bare "$W/repo" "$W/remote.git" && ( cd "$W/repo" && git remote add origin "$W/remote.git" && git fetch -q origin ) || exit 2
+git init -q -b main "$W/repo" && ( cd "$W/repo" && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one ) && git clone -q --bare "$W/repo" "$W/remote.git" && ( cd "$W/repo" && git remote add origin "$W/remote.git" && git fetch -q origin ) || exit 2
 Z=0000000000000000000000000000000000000000
 LINE="(delete) $Z refs/heads/main $(git -C "$W/repo" rev-parse HEAD)"
 scan() { # NAME [VAR=VAL...] : the scan with PATH = attacker folder first; output in $W/NAME.out, rc in RC
