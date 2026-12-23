@@ -39,6 +39,7 @@ if [ ! -x "$_ggr/ggshield-prepush-scan" ]; then
 fi
 _ggn=${GIT_CONFIG_COUNT:-0}
 case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+_ggc="sh -c 'echo \"git: no secret scanner installed (no ggshield hooks folder), push refused\" >&2; exit 1' noscanner"
 _ggi=0 _ggf= _ggq=
 while [ "$_ggi" -lt "$_ggn" ]; do
   eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
@@ -49,12 +50,13 @@ while [ "$_ggi" -lt "$_ggn" ]; do
       [ "$_ggv" = "$_ggh" ] || eval "export GIT_CONFIG_VALUE_$_ggi=\$_ggh"
     fi
   fi
-  # hook.noscanner entries inherited from a parent shell: our own refusing pair is kept while there is still no scanner (never a second pair);
-  # once a scanner is found, and for any other hook.noscanner entry, the key is made inert (round 34)
-  case $_ggk in hook.noscanner.*)
+  # Inherited hook.noscanner entries, and with no scanner hook.pre-push.enabled too (git reads both ends of a key in any letter case):
+  # one that is exactly ours is kept while there is still no scanner (never a second one); every other one is made inert (round 34)
+  case $_ggk in [Hh][Oo][Oo][Kk].noscanner.* | [Hh][Oo][Oo][Kk].pre-push.[Ee][Nn][Aa][Bb][Ll][Ee][Dd])
     case "$_ggx:$_ggk=$_ggv" in
-      1:hook.noscanner.event=pre-push) _ggq=${_ggq}e ;;
-      "1:hook.noscanner.command=sh -c '"*"exit 1' noscanner") _ggq=${_ggq}c ;;
+      1:hook.noscanner.event=pre-push | "1:hook.noscanner.command=$_ggc" | 1:hook.noscanner.enabled=true | 1:hook.pre-push.enabled=true)
+        _ggq="$_ggq|$_ggk|" ;;
+      :[Hh][Oo][Oo][Kk].pre-push.*) ;; # a scanner is there: the forced-scan-command block below sets this one
       *) eval "export GIT_CONFIG_KEY_$_ggi=zshenv.scrubbed" ;;
     esac ;;
   esac
@@ -66,15 +68,16 @@ if [ -z "$_ggf" ]; then
   _ggn=$((_ggn + 1))
   export GIT_CONFIG_COUNT=$_ggn
 fi
-case $_ggq in *e*c* | *c*e*) _ggx= ;; esac
+# With no scanner, four forced entries refuse the push. The two enabled=true outvote an enabled=false in any config file.
 if [ -n "$_ggx" ]; then
-  eval "export GIT_CONFIG_KEY_$_ggn=hook.noscanner.event GIT_CONFIG_VALUE_$_ggn=pre-push"
-  _ggn=$((_ggn + 1))
-  eval "export GIT_CONFIG_KEY_$_ggn=hook.noscanner.command"
-  eval "export GIT_CONFIG_VALUE_$_ggn=\"sh -c 'echo \\\"git: no secret scanner installed (no ggshield hooks folder), push refused\\\" >&2; exit 1' noscanner\""
-  export GIT_CONFIG_COUNT=$((_ggn + 1))
+  for _ggw in "hook.noscanner.event pre-push" "hook.noscanner.command $_ggc" "hook.noscanner.enabled true" "hook.pre-push.enabled true"; do
+    case $_ggq in *"|${_ggw%% *}|"*) continue ;; esac
+    eval "export GIT_CONFIG_KEY_$_ggn=\${_ggw%% *} GIT_CONFIG_VALUE_$_ggn=\${_ggw#* }"
+    _ggn=$((_ggn + 1))
+  done
+  export GIT_CONFIG_COUNT=$_ggn
 fi
-unset _ggr _ggu _ggh _ggx _ggq _ggn _ggi _ggf _ggk _ggv _ggs
+unset _ggr _ggu _ggh _ggx _ggq _ggn _ggi _ggf _ggk _ggv _ggs _ggc _ggw
 # BEGIN forced-scan-command (5 Dec 2026, d_01M92AS0AS5SMWCFEEJTW0ZC3K; round 2: four entries)
 # Four hook entries join core.hooksPath in the forced list, so no config file (the user's or a repo's own .git/config) can point the push
 # scan elsewhere or switch it off: hook.ggscan.command (the scan script), hook.ggscan.event=pre-push, hook.ggscan.enabled=true and
