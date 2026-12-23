@@ -5,11 +5,11 @@ l ggshield-hookchain fsmonitor-watchman
 f a26f973d86b12b1e799437979c94b64142ef177e6b3370cfbcd0b2a37021f549 x ggshield-hookchain
 f 53dae3d24e997621678505bff866ce9917aef2e6427b351b9ba3408248c2ec0f x ggshield-hookchain-test.sh
 f e57838bd7241252bbd1224278f691c009bc543ecae6bd9c7bc1f66e720869b83 - ggshield-hookchain.sh
-f 2f761c197522a771ab557eeb567363cc48eafd699d2c32cdd914db71f676eb8c x ggshield-hooks-drift.sh
-f 5a73703d199fba71100f02a575f5739a7d3cdc88a26def997f230130b223bc99 - ggshield-judge.py
+f 2b553f4592531816d0e38c514f1e579c2a6c74987b32c8a82ba6f26933561241 x ggshield-hooks-drift.sh
+f 8b3d0244feadba93725f3038eb09f26c312f520cb80a38cc128355fe076e6b0e - ggshield-judge.py
 f b03f50054877c1a163ef6a0755fd34a3269fab4c7095d304e290066110025cfe - ggshield-oversize.py
 f 23f0b69955d210f75b18c52f586736c723ae96e035e3c2d49fcc73052f87d60a - ggshield-precheck.py
-f a0dc97d3046061be6a5da071b83dea2fc2774ecca9e96a0f4c9587243be48c9f x ggshield-prepush-scan
+f 13597cfd777979cc1e524ac7da3eab5bdb04c4e868d0c8468c8b7e1225b02cc0 x ggshield-prepush-scan
 l ggshield-prepush-scan ggshield-staged-scan
 l ggshield-hookchain p4-changelist
 l ggshield-hookchain p4-post-changelist
@@ -25,7 +25,7 @@ l ggshield-hookchain post-rewrite
 l ggshield-hookchain post-update
 l ggshield-hookchain pre-applypatch
 l ggshield-hookchain pre-auto-gc
-f 1e6830b205d7add26552e64a056afd27634cf8475805927a6459be868badb020 x pre-commit
+f 946ad6458f3e58ced7167e9c08efd72590e12e0960bac596a7652932066deea8 x pre-commit
 l ggshield-hookchain pre-merge-commit
 f 9c00de07b5c3d3789cdb01a0561757cb07c37061521d14f6a7fb5f35b429062d x pre-push
 l ggshield-hookchain pre-rebase

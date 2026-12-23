@@ -516,6 +516,7 @@ alarm "include path with a newline whose second line is a real file that disable
 fresh; printf '[includeIf "gitdir:/nonexistent/"]\n\tpath = %s/home/ok.inc\n' "$T" >> "$T/home/.gitconfig"; : > "$T/home/ok.inc"; rc=$(run); chk "$rc" 0 "an ordinary include path (no newline): clean"
 # 2. abbreviated and quoted options in an alias
 alarm "alias with an abbreviated --no-veri" 'ali "zzab = push --no-veri"' 'alias alias.…zzab'
+alarm "alias whose option follows a carriage return (git splits there)" 'ali "$(printf "zzcr = push\\r--no-verify")"' 'alias alias.…zzcr'
 alarm "alias with a quoted --no-verify" 'ali "zzqv = push \\\"--no-verify\\\""' 'alias alias.…zzqv'
 alarm "alias with a quoted -c" 'ali "zzqc = \\\"-c\\\" include.path=/x push"' 'alias alias.…zzqc'
 alarm "alias with a backslash inside --no-verify" 'ali "zzbs = push --no-ver\\\\ify"' 'alias alias.…zzbs'

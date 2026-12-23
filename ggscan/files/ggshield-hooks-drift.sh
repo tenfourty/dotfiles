@@ -462,7 +462,8 @@ badalias() { # VALUE: can this alias value switch the hook off or skip it?
     case $(printf %s "$1" | tr 'A-Z' 'a-z') in *hookspath* | *hook.*) return 0 ;; esac
     # quotes and backslashes are dropped first ("--no-verify", --no-ver\ify and '-c' are the same words to git's alias splitter), and
     # --no-v is a prefix, since git accepts any unambiguous abbreviation of a long option (`push --no-veri` is `push --no-verify`)
-    for w in $(printf %s "$1" | tr -d '"'"'"'\\'); do case $w in -c* | --config-env* | --no-v* | -n*) return 0 ;; esac; done
+    # a carriage return parts words for git's splitter as a space does (round 34, checked on git 2.54 and 2.56; form feed and vertical tab do not)
+    for w in $(printf %s "$1" | tr -d '"'"'"'\\' | tr '\r' ' '); do case $w in -c* | --config-env* | --no-v* | -n*) return 0 ;; esac; done
     return 1
 }
 incfile() ( # FILE DEPTH GIT CHAIN TOP: read FILE (TOP=1: a file git itself reads, so only aliases and includes), then the files it names

@@ -27,7 +27,7 @@ if [ ! -x "$_gh_lib/ggshield-staged-scan" ]; then
     exit 1
 fi
 if ! "$_gh_lib/ggshield-staged-scan" </dev/null; then
-    echo 'ggshield: the commit scan refused this commit (its messages say push: it is the same scan as the push scan)' >&2
+    echo 'ggshield: the commit scan refused this commit, please see output above' >&2
     exit 1
 fi
 exit 0

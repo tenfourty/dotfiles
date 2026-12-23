@@ -89,6 +89,7 @@ row C1-CLEAN green-both "a clean commit passes (rc $RC)" bash -c '[ "$1" -eq 0 ]
 HB=$(g -C "$D" rev-parse HEAD)
 stage secret; commit C2
 row C2-SECRET green-both "a planted secret is refused (rc $RC) and no commit is made" bash -c '[ "$1" -ne 0 ] && [ "$(git -C "$2" rev-parse HEAD)" = "$3" ]' _ "$RC" "$D" "$HB"
+row C2W-WORDING red-on-r33 "a refused commit is called a commit, never a push (round 34)" bash -c 'grep -q "so the commit is refused" "$1" && ! grep -q "push" "$1"' _ "$W/logs/C2.out"
 row C2B-JUDGE red-on-old "the refusal came through the judge: one commit-range scan, no bare ggshield pre-commit run (scans $SCANS, bare $BARES)" bash -c '[ "$1" -eq 1 ] && [ "$2" -eq 0 ]' _ "$SCANS" "$BARES"
 unstage
 stage; commit C3 STUBERR=1

@@ -129,7 +129,7 @@ unset _v
 # pre-commit runs it), so it has the same tool lookup, git pin, allowlisted environment, pinned empty config and judge as the push scan, and refuses on any
 # error. It reads no ref lines: it scans what the index would commit (see the block after the remote listing). The mode comes from the name this file was
 # started under ($0), never from an argument: a push's arguments are a remote's name and URL, which a repository chooses.
-case ${0##*/} in ggshield-staged-scan) _ggshield_staged=1 ;; *) _ggshield_staged= ;; esac
+case ${0##*/} in ggshield-staged-scan) _ggshield_staged=1 _ggshield_what=commit ;; *) _ggshield_staged= _ggshield_what=push ;; esac
 if [ -n "$_ggshield_staged" ]; then
     _ggshield_refs=
 elif ! _ggshield_refs=$(cat); then
@@ -164,11 +164,11 @@ _ggshield_find() { # NAME DIR[:DIR...] : the first executable regular file NAME 
 }
 _ggshield_gg=$(_ggshield_find ggshield /usr/local/bin); _ggshield_py=$(_ggshield_find python3 /usr/local/bin); _ggshield_test_env=
 if [ -z "$_ggshield_gg" ]; then
-    echo 'ggshield: not found in /usr/local/bin, so the push is refused' >&2
+    echo "ggshield: not found in /usr/local/bin, so the $_ggshield_what is refused" >&2
     exit 1
 fi
 if [ -z "$_ggshield_py" ]; then
-    echo 'ggshield: python3 not found in /usr/local/bin, so the push is refused' >&2
+    echo "ggshield: python3 not found in /usr/local/bin, so the $_ggshield_what is refused" >&2
     exit 1
 fi
 PATH=${_ggshield_gg%/*}:${_ggshield_py%/*}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH
@@ -194,12 +194,12 @@ _ggshield_clean() { # CMD ARG...: runs CMD in the allowlisted environment
 
 case $0 in */*) _ggshield_self=${0%/*} ;; *) _ggshield_self=. ;; esac
 _ggshield_dir=$(cd "$_ggshield_self" && pwd) || {
-    echo 'ggshield: cannot find the directory of this hook, so the push is refused' >&2
+    echo "ggshield: cannot find the directory of this hook, so the $_ggshield_what is refused" >&2
     exit 1
 }
 for _f in ggshield-judge.py ggshield-oversize.py ggshield-precheck.py empty.yaml; do
     if [ ! -f "$_ggshield_dir/$_f" ]; then
-        echo "ggshield: $_ggshield_dir/$_f is missing, so the push is refused" >&2
+        echo "ggshield: $_ggshield_dir/$_f is missing, so the $_ggshield_what is refused" >&2
         exit 1
     fi
 done
@@ -236,7 +236,7 @@ _ggshield_pin_git_env() {
     esac
     case $_ggshield_empty_tree in
         '' | *[!0-9a-f]*)
-            echo 'ggshield: cannot work out the empty tree of this repository, so the push is refused' >&2
+            echo "ggshield: cannot work out the empty tree of this repository, so the $_ggshield_what is refused" >&2
             exit 1
             ;;
     esac
@@ -387,7 +387,7 @@ _ggshield_is_zero() {
 # that could not run, refuses. The judge's stderr (its reasons, a found secret as commit, file and
 # detector, never the matched value) is shown as is.
 _ggshield_err=$(mktemp) || {
-    echo 'ggshield: cannot make a temp file, so the push is refused' >&2
+    echo "ggshield: cannot make a temp file, so the $_ggshield_what is refused" >&2
     exit 1
 }
 trap 'rm -f "$_ggshield_err"' EXIT
@@ -421,7 +421,7 @@ _ggshield_scan() (
             return
             ;;
     esac
-    echo "ggshield: the scan did not pass ($_rc, ${_verdict:-no verdict}), so the push is refused" >&2
+    echo "ggshield: the scan did not pass ($_rc, ${_verdict:-no verdict}), so the $_ggshield_what is refused" >&2
     return 1
 )
 
@@ -458,7 +458,7 @@ while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
     # $_range is unquoted on purpose: it is one rev-list word or more, none with spaces.
     # shellcheck disable=SC2086
     if ! _count=$(GIT_NO_REPLACE_OBJECTS=1 git rev-list --count $_range -- </dev/null); then
-        echo "ggshield: cannot list the commits of $_l_ref, so the push is refused" >&2
+        echo "ggshield: cannot list the commits of $_l_ref, so the $_ggshield_what is refused" >&2
         _ggshield_status=1
         continue
     fi
@@ -470,7 +470,7 @@ while read -r _l_ref _l_sha _r_ref _r_sha _extra; do
     # a configured diff.external replaces git's diff with whatever the command prints, an empty diff included (landed ggshield-scan.sh run_ggshield)
     git config --get-all diff.external </dev/null >/dev/null 2>&1; _rc=$?
     if [ "$_rc" -ne 1 ]; then
-        echo "ggshield: diff.external is set in the git config (the repo's, the user's or the system's): an external diff can hide a change from the scan, so the push is refused; unset diff.external" >&2
+        echo "ggshield: diff.external is set in the git config (the repo's, the user's or the system's): an external diff can hide a change from the scan, so the $_ggshield_what is refused; unset diff.external" >&2
         _ggshield_status=1
         continue
     fi
@@ -491,7 +491,7 @@ if [ -n "$_ggshield_refs" ] && [ -z "$_ggshield_loop_ran" ]; then
 fi
 
 if [ "$_ggshield_status" -ne 0 ]; then
-    echo 'ggshield: the push is refused, please see output above' >&2
+    echo "ggshield: the $_ggshield_what is refused, please see output above" >&2
     exit "$_ggshield_status"
 fi
 
