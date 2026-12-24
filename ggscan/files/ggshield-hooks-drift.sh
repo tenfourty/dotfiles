@@ -678,6 +678,34 @@ if [ -n "$TOOLDIR" ]; then
     done
 fi
 
+# ---- round 25b: the user-owned file of exception lines for NUL-byte files (ggshield-precheck.py reads it; a line `<path> <sha-256>` clears
+# one path). It lets a file past the scan, so a change is reported: appears, disappears, changes (sha-256), wrong owner or mode. Only the line
+# count and the sha-256 are printed, never the paths in it. The last state seen is STATE/nul-exceptions-seen, rewritten each run (so one change
+# is one finding, one alert); wrong owner or mode is a finding on every run.
+NX=$GH/.config/ggshield-hooks/nul-exceptions
+if [ -L "$NX" ]; then nx_now="bad symlink"; d "$(cap "$NX") is a symbolic link (the scan refuses every push while it is)"
+elif [ ! -e "$NX" ]; then nx_now=absent
+elif [ ! -f "$NX" ]; then nx_now="bad notfile"; d "$(cap "$NX") is not a regular file (the scan refuses every push while it is)"
+else
+    nx_now="present $(sha "$NX") $(wc -l < "$NX" | tr -d ' ')"
+    [ "$(stat -f %u "$NX" 2>/dev/null)" = "$(id -u)" ] || d "$(cap "$NX") is owned by $(stat -f %Su "$NX" 2>/dev/null), not by $(id -un)"
+    case $(stat -f %Sp "$NX" | cut -c6,9) in *w*) d "$(cap "$NX") is group- or other-writable ($(stat -f %Sp "$NX"))" ;; esac
+    if ls -lde "$NX" 2>/dev/null | sed 1d | grep -q .; then d "$(cap "$NX") has an ACL entry"; fi
+fi
+nx_was=$(cat "$STATE/nul-exceptions-seen" 2>/dev/null)
+if [ -n "$nx_was" ] || [ "$nx_now" != absent ]; then
+    [ -n "$nx_was" ] || nx_was=absent
+    if [ "$nx_now" != "$nx_was" ]; then
+        case $nx_was:$nx_now in
+        absent:present*) d "the NUL-file exceptions file $(cap "$NX") appeared: $(printf %s "$nx_now" | awk '{print $3}') line(s), sha-256 $(printf %s "$nx_now" | awk '{print $2}') (paths not shown)" ;;
+        present*:absent) d "the NUL-file exceptions file $(cap "$NX") disappeared (it held $(printf %s "$nx_was" | awk '{print $3}') line(s))" ;;
+        present*:present*) d "the NUL-file exceptions file $(cap "$NX") changed: $(printf %s "$nx_was" | awk '{print $3}') -> $(printf %s "$nx_now" | awk '{print $3}') line(s), sha-256 $(printf %s "$nx_was" | awk '{print $2}') -> $(printf %s "$nx_now" | awk '{print $2}') (paths not shown)" ;;
+        *) d "the NUL-file exceptions file $(cap "$NX") changed state: $nx_was -> $nx_now" ;;
+        esac
+    fi
+fi
+printf '%s\n' "$nx_now" > "$STATE/nul-exceptions-seen" 2>/dev/null
+
 # ---- verdict, marker, alert
 post() { # TEXT
     [ -x "$QD" ] || { printf '%s no quarterdeck client at %s\n' "$(now)" "$QD" > "$STATE/alert-failed"; return 1; }

@@ -359,6 +359,20 @@ mkrepo r8chain; cm unpushed u.txt; refs=$(printf 'refs/heads/main %s refs/heads/
 : > "$SCANLOG"; printf '%s' "$refs" | GIT_CONFIG_GLOBAL=/dev/null "$HK/pre-push" origin "$W.git" >/dev/null 2>&1; eq "15 the folder's pre-push alone WITHOUT the config hook scans once" 1 "$(nscans)"
 : > "$SCANLOG"; printf '%s' "$refs" | "$HK/pre-push" origin "$W.git" >/dev/null 2>&1; eq "15 the folder's pre-push alone WITH the config hook scans 0 times (the config hook would)" 0 "$(nscans)"
 
+# ---- 16. round 35: a key ggshield never gets, because of a NUL byte in the file, is refused (install.sh runs this suite, so an install without the check fails).
+# The stub finds nothing in either file; only ggshield-precheck.py's NUL check refuses them, and its words are checked. No exceptions file can list these: the content is new each run.
+mkrepo nul; NULTXT="$SEC $$ $(date +%s)"
+nulrow() { # LABEL FILE WORDS: FILE (already written) is refused at the commit, and at the push when the commit scan was passed by
+    git add -A; out=$(git commit -q -m nul </dev/null 2>&1); rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "$2 (sha-256 [0-9a-f]*) has a NUL byte $3"; then ok "16 $1: commit refused for the NUL byte"; else bad "16 $1: commit not refused for the NUL byte" "rc $rc"; fi
+    git add -A; git commit -q --no-verify --allow-empty -m nul </dev/null 2>/dev/null; out=$(git push -q origin main </dev/null 2>&1); rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "$2 (sha-256 [0-9a-f]*) has a NUL byte $3"; then ok "16 $1: push refused for the NUL byte"; else bad "16 $1: push not refused for the NUL byte" "rc $rc"; fi
+    eq "16 $1: not landed" no "$(pushed)"; git reset -q --hard origin/main
+}
+printf 'k=\0\n%s\n' "$NULTXT" > early.env; nulrow "a key behind an early NUL byte" early.env "in its first 8000 bytes"
+python3 -c 'import sys; open("late.env","wb").write((b"x"*79+b"\n")*101+sys.argv[1].encode("utf-16-le"))' "$NULTXT"; nulrow "a UTF-16 key after 8080 bytes of text" late.env "after its first 8000 bytes"
+printf '\211PNG\r\n\032\n\0\0\0\rIHDR' > dot.png; git add -A; git commit -q -m png </dev/null 2>/dev/null; git push -q origin main </dev/null 2>/dev/null; eq "16 a PNG (known media) still lands" yes "$(pushed)"
+
 # ---- 13. speed of a wrapper with nothing to chain (reference-transaction, no repo hook)
 mkrepo speed; cm one a.txt; t0=$(python3 -c 'import time;print(time.time())')
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'prepared\n' | "$HK/reference-transaction" prepared; done

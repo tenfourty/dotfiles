@@ -557,4 +557,23 @@ alarm "round 30: hook.ggscan.enabled=false in the global ~/.gitconfig" 'printf "
 alarm "round 30: hook.ggscan.enabled=no (git reads it as false)" 'printf "[hook \"ggscan\"]\n\tenabled = no\n" >> "$T/home/.gitconfig"' 'sets hook.ggscan.enabled to false'
 alarm "round 30: hook.ggscan.enabled=maybe (not a boolean)" 'printf "[hook \"ggscan\"]\n\tenabled = maybe\n" >> "$T/home/.gitconfig"' 'hook.ggscan.enabled to something git cannot read'
 fresh; printf '[hook "ggscan"]\n\tenabled = true\n' >> "$T/home/.gitconfig"; rc=$(run); chk "$rc" 0 "round 30: hook.ggscan.enabled=true in the global file: clean"
+# ---- round 25b: the user-owned NUL-file exceptions file ~/.config/ggshield-hooks/nul-exceptions
+nxf() { mkdir -p "$T/home/.config/ggshield-hooks"; printf '%s\n' "$@" > "$T/home/.config/ggshield-hooks/nul-exceptions"; chmod 600 "$T/home/.config/ggshield-hooks/nul-exceptions"; }
+NXP=$T/home/.config/ggshield-hooks/nul-exceptions
+fresh; rc=$(run); chk "$rc" 0 "r25b: no exceptions file, never seen: clean"
+alarm "r25b: the exceptions file appears" 'nxf "secret/path.env $(printf 0%.0s $(seq 64))"' 'NUL-file exceptions file .*appeared: 1 line(s), sha-256 [0-9a-f]\{64\} (paths not shown)'
+! grep -q 'secret/path.env' "$T/out"; chk $? 0 "r25b: appear finding does not print the path held in the file"
+rc=$(run); chk "$rc" 0 "r25b: the next run, nothing changed: clean again"
+fresh; nxf "a.env $(printf 1%.0s $(seq 64))"; rc=$(run); chk "$rc" 1 "r25b: file present at first sight: reported once"
+rc=$(run); chk "$rc" 0 "r25b: ... and not reported again while it stays the same"
+nxf "a.env $(printf 1%.0s $(seq 64))" "b.env $(printf 2%.0s $(seq 64))"; rc=$(run); chk "$rc" 1 "r25b: a line added: rc 1"
+grep -q 'exceptions file .*changed: 1 -> 2 line(s), sha-256 [0-9a-f]\{64\} -> [0-9a-f]\{64\}' "$T/out"; chk $? 0 "r25b: names the line counts and both sha-256, not the paths"
+! grep -q 'b.env' "$T/out"; chk $? 0 "r25b: change finding does not print the paths"
+rm -f "$NXP"; rc=$(run); chk "$rc" 1 "r25b: the file disappears: rc 1"
+grep -q 'exceptions file .*disappeared (it held 2 line(s))' "$T/out"; chk $? 0 "r25b: says it disappeared"
+rc=$(run); chk "$rc" 0 "r25b: after the disappearance was reported: clean"
+alarm "r25b: group-writable" 'nxf "a.env $(printf 1%.0s $(seq 64))"; chmod 660 "$NXP"' 'nul-exceptions is group- or other-writable'
+rc=$(run); chk "$rc" 1 "r25b: group-writable is reported on every run, not once"
+alarm "r25b: a symbolic link" 'mkdir -p "$T/home/.config/ggshield-hooks"; printf "x\n" > "$T/elsewhere"; ln -s "$T/elsewhere" "$NXP"' 'nul-exceptions is a symbolic link'
+alarm "r25b: not a regular file" 'mkdir -p "$NXP"' 'nul-exceptions is not a regular file'
 echo "== $ok PASS, $bad FAIL"; [ "$bad" -eq 0 ]

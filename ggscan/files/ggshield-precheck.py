@@ -12,8 +12,20 @@ judge takes it). Exit 0 only when every commit of RANGE passes both checks; anyt
     (which are outside git, can be huge, and need the LFS store). A repo that uses LFS cannot push through this hook.
   * no path git calls binary (numstat shows `-` for both counts) holds a blob with no NUL byte in its first 8000 bytes:
     a `.gitattributes` line such as `*.txt -diff` or `binary` makes git (so ggshield) show "Binary files differ" and
-    send nothing, which would turn the scan off for that path. A path with a real NUL (UTF-16 files such as an `.env`,
-    keystores, images) is a real binary and is NOT scanned: ggshield never sends one (a known limit, not fixed).
+    send nothing, which would turn the scan off for that path.
+  * (round 25, 25b, 35) no blob a commit adds or changes holds a NUL byte, anywhere in it (UTF-16 files such as an `.env`, keystores,
+    SQLite files, archives). A NUL in the first 8000 bytes makes ggshield treat the file as binary and never send it. With the first NUL
+    later the file is sent, each NUL turned into 0x1a, so UTF-16 text in it reaches the engine with 0x1a between its letters and a secret
+    there is not found (round 35, seen on ggshield 1.57.0). Either way the scan cannot vouch for the file. Known media pass with no
+    exception, by magic bytes at the start of the blob and never by file name: PNG, JPEG, GIF, WebP, ICO, PDF, WOFF, WOFF2 (see MEDIA).
+    Anything else is refused unless a reviewed exception names its path and the sha-256 of its content: a line `<path> <sha-256>` in the
+    USER-owned file ~/.config/ggshield-hooks/nul-exceptions (home from the password database for this uid, never $HOME; a regular file
+    owned by the user, not a symlink, not group- or world-writable, else the push is refused; an absent file holds none). The root-owned
+    <hook folder>.exceptions of the size exceptions is NOT read for NUL files. The drift check watches the user file. Same line format as
+    read_exceptions of ggshield-oversize.py. Runcove's
+    cove-ci/scripts/ci/ggshield-judge.py refuses the same blobs unless ggshield-binary-exceptions.txt lists `<sha-256>  <path>`.
+    Only the blobs the range adds count (the range already leaves out what the remote holds), a deletion adds none, and the
+    refusal prints the path and the sha-256, never any content.
   * no added or changed path is one ggshield silently drops: ggshield always adds its built-in IGNORED_DEFAULT_WILDCARDS
     to the exclusions (a config file cannot turn that off) and a dropped path is never sent, so the judge would read the
     push as clean. Such a path (any vendor/, vendors/, node_modules/, .venv/, .eggs/ ... directory, *.sops, *.xib ...) is
@@ -25,9 +37,14 @@ This check only gives the readable refusal: the hook also exports GIT_LFS_SKIP_P
 git-lfs uploads nothing through the hook whatever pointer form or range it would read.
 The hook sets GIT_NO_REPLACE_OBJECTS, which this inherits. Written for ggshield 1.56.1 and 1.57.0 (see the hook's header).
 """
+import hashlib
+import importlib.util
+import os
+import pwd
 import re
 import subprocess
 import sys
+import tempfile
 
 LFS_PREFIXES = (b"version https://git-lfs.github.com/spec/v1", b"version https://hawser.github.com/spec/v1",
                 b"version http://git-media.io/v/2")
@@ -107,6 +124,15 @@ def textconv():
                    shown(kv.split(b"\n", 1)[0]) + "): ggshield's git show would apply it to the files it scans")
 
 
+def cat_batch(shas):
+    """git cat-file --batch over SHAS, read from a file and not a pipe: with thousands of files git stops reading its input until its
+    output is read, so writing a long list into a pipe first would hang the push (round 35)."""
+    f = tempfile.TemporaryFile()
+    f.write("\n".join(shas).encode() + b"\n")
+    f.seek(0)
+    return subprocess.Popen(["git", "cat-file", "--batch"], stdin=f, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
 def hidden_binary(commits, pairs):
     """Refuses a path git calls binary (numstat `-	-`) whose blob has no NUL in its first 8000 bytes."""
     raw = git("diff-tree", "--stdin", "-z", "-r", "--root", "-m", "--no-renames", "--no-commit-id", "--numstat",
@@ -125,10 +151,7 @@ def hidden_binary(commits, pairs):
     if not todo:
         return
     try:
-        p = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL)
-        p.stdin.write("\n".join(todo).encode() + b"\n")
-        p.stdin.close()
+        p = cat_batch(todo)
         for sha in todo:
             f = p.stdout.readline().split()
             if len(f) != 3 or not f[2].isdigit():
@@ -149,6 +172,85 @@ def hidden_binary(commits, pairs):
         p.wait()
     except OSError:
         refuse("git cannot be run to read the pushed files")
+
+
+NUL_WINDOW = 8000  # ggshield (and git) call a file binary when a NUL is in its first 8000 bytes; a later NUL only changes the refusal's words
+NUL_EXCEPTIONS_REL = ".config/ggshield-hooks/nul-exceptions"  # under the user's home; the drift check watches it
+MEDIA = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"\x00\x00\x01\x00", b"%PDF-", b"wOFF", b"wOF2")
+
+
+def user_home(): return pwd.getpwuid(os.getuid()).pw_dir  # one line: the suites' test copy rewrites it; never $HOME
+
+
+def is_media(head):
+    """Known media by its magic bytes (PNG, JPEG, GIF, ICO, PDF, WOFF, WOFF2, and WebP = RIFF....WEBP)."""
+    return head.startswith(MEDIA) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+
+
+def exceptions_reader():
+    """The oversize helper's read_exceptions (one format, one set of ownership checks), loaded from beside this file."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    try:
+        spec = importlib.util.spec_from_file_location("ggshield_oversize", os.path.join(here, "ggshield-oversize.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.read_exceptions
+    except Exception as e:
+        refuse("the exception reader cannot be loaded (" + type(e).__name__ + ")")
+
+
+def nul_blobs(pairs):
+    """Refuses a pushed blob with a NUL byte anywhere, unless it is known media or `<path> <sha-256>` is a reviewed exception (rounds 25, 35)."""
+    todo = sorted({sha for sha, _ in pairs})
+    if not todo:
+        return
+    found = {}  # blob sha -> sha-256 of its whole content, for a blob with a NUL byte that is not known media
+    early = set()  # those of them with a NUL in the window
+    try:
+        p = cat_batch(todo)
+        for sha in todo:
+            f = p.stdout.readline().split()
+            if len(f) != 3 or f[1] != b"blob" or not f[2].isdigit():
+                refuse("cannot read a pushed file to look for a NUL byte")
+            n = int(f[2])
+            head = p.stdout.read(min(n, NUL_WINDOW))
+            h = None if is_media(head) else hashlib.sha256(head)  # the whole blob is hashed as it is read: a NUL may come last
+            nul = b"\0" in head
+            if nul:
+                early.add(sha)
+            left = n - len(head)
+            while left > 0:
+                chunk = p.stdout.read(min(left, 1 << 20))
+                if not chunk:
+                    refuse("cannot read a pushed file to look for a NUL byte")
+                if h is not None:
+                    h.update(chunk)
+                    nul = nul or b"\0" in chunk
+                left -= len(chunk)
+            if len(head) != min(n, NUL_WINDOW) or p.stdout.read(1) != b"\n":
+                refuse("cannot read a pushed file to look for a NUL byte")
+            if h is not None and nul:
+                found[sha] = h.hexdigest()
+        if p.wait() != 0:
+            refuse("git cat-file failed reading the pushed files")
+    except OSError:
+        refuse("git cannot be run to read the pushed files")
+    if not found:
+        return
+    try:
+        where = os.path.join(user_home(), NUL_EXCEPTIONS_REL)
+    except (KeyError, OSError):
+        refuse("the user's home folder cannot be found, so the NUL-file exceptions cannot be read")
+    if not where.startswith("/"):
+        refuse("the user's home folder is not an absolute path, so the NUL-file exceptions cannot be read")
+    allowed = exceptions_reader()(where, os.getuid(), "you, the user who pushes")
+    bad = sorted({(path, found[sha], sha in early) for sha, path in pairs if sha in found and (path.decode("utf-8"), found[sha]) not in allowed})
+    if bad:
+        for path, digest, first in bad[:20]:
+            say(shown(path) + " (sha-256 " + digest + ") has a NUL byte " + ("in its first " + str(NUL_WINDOW) + " bytes, so ggshield treats it "
+                "as binary and does not scan it" if first else "after its first " + str(NUL_WINDOW) + " bytes, so ggshield cannot read all of its "
+                "text (UTF-16 text is missed)") + ", and it is not known media (PNG, JPEG, GIF, WebP, ICO, PDF, WOFF, WOFF2); to accept it after review add the line `" + shown(path) + " " + digest + "` to " + shown(where.encode()))
+        refuse(str(len(bad)) + " file(s) hold a NUL byte and are not scanned in full, without a reviewed exception")
 
 
 def main(argv):
@@ -184,7 +286,7 @@ def main(argv):
         key = (cur, toks[i + 1], meta[1], meta[3].decode("ascii", "replace"))  # status is not part of the key: A against one parent and M against another is the same result
         i += 2
         seen[key] = seen.get(key, 0) + 1
-    blobs, pairs, bad, dropped = {}, [], [], []
+    blobs, pairs, nulpairs, bad, dropped = {}, [], [], [], []
     for (cur, path, mode, sha), n in seen.items():
         if n < nparents[cur]:
             continue  # unchanged against at least one parent (a tree that lists an entry twice only raises n: that fails closed)
@@ -200,6 +302,8 @@ def main(argv):
             blobs.setdefault(sha, path)
         if status != b"D" and mode in PLAIN:
             pairs.append((sha, path))
+        if status != b"D" and mode in REGULAR:
+            nulpairs.append((sha, path))
     if bad:
         refuse("the push adds " + str(len(bad)) + " path(s) that are not valid UTF-8 (first: " + shown(bad[0]) +
                "), which ggshield would drop unscanned")
@@ -209,6 +313,7 @@ def main(argv):
                "directories, *.sops, *.xib, *.storyboard*, *.mdx*, top-1000.txt*) (first: " + shown(dropped[0]) + ")")
     textconv()
     hidden_binary(commits, pairs)
+    nul_blobs(nulpairs)
     if not blobs:
         return 0
     shas = list(blobs)

@@ -195,9 +195,9 @@ def read_blob(sha, path):
     refuse(clean(path) + " is not in " + sha[:12] + " and that commit does not delete it")
 
 
-def read_exceptions(path, want_uid):
+def read_exceptions(path, want_uid, whose="root when installed"):
     """{(path, sha-256)} from the exception file; an absent file holds none. Refuses (exit 1) when the file is a symbolic link or not a
-    regular file, is not owned by want_uid, is group- or world-writable, is not UTF-8 text of lines `<path> <sha-256>` (no blank line,
+    regular file, is not owned by want_uid (named in the refusal as WHOSE), is group- or world-writable, is not UTF-8 text of lines `<path> <sha-256>` (no blank line,
     comment or other form), or changes between the checks and the read."""
     try:
         st = os.lstat(path)
@@ -210,7 +210,7 @@ def read_exceptions(path, want_uid):
     if not stat.S_ISREG(st.st_mode):
         refuse("the exception file " + clean(path) + " is not a regular file")
     if st.st_uid != want_uid:
-        refuse("the exception file " + clean(path) + " is not owned by uid " + str(want_uid) + " (root when installed)")
+        refuse("the exception file " + clean(path) + " is not owned by uid " + str(want_uid) + " (" + whose + ")")
     if st.st_mode & 0o022:
         refuse("the exception file " + clean(path) + " is group- or world-writable")
     if st.st_size > MAX_EXCEPTIONS:

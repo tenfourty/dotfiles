@@ -49,6 +49,16 @@
 #    path exactly as git holds it (not ./x or x/../x) and the sha-256 of the file's content as committed. The file must be a regular
 #    file, not a symbolic link, owned by the owner of this folder (root when installed), not group- or world-writable; a line of any
 #    other form refuses the push. It is read only when a file was skipped. A commit with more than 3 files skipped for size is refused even with an exception line for each (the scan's report names at most three): the way through is to split the commit so each has at most 3. A commit that deletes a skipped file adds nothing to scan.
+#    Round 25 (10 Dec 2026, security, runcove-0cn27.147.2 item 2): ggshield never sends a file with a NUL byte in its first 8000 bytes
+#    (UTF-16 `.env` files, keystores, images), so a secret in one went unscanned; with the first NUL later it sends the file but misses UTF-16
+#    text in it (round 35, 24 Dec 2026). ggshield-precheck.py now refuses any blob the range adds
+#    (the commits the remote lacks; a deletion adds none) with a NUL byte anywhere, unless it is known media by its magic bytes (PNG, JPEG, GIF, WebP,
+#    ICO, PDF, WOFF, WOFF2; never by name) or the USER-owned file ~/.config/ggshield-hooks/nul-exceptions (home from the password database, never $HOME)
+#    has a line `<path> <sha-256>` for it: the line form and checks of the size exceptions, but owned by the user; the drift check watches that file, and
+#    <this folder>.exceptions above does NOT clear a NUL file (round 25b; carried forward in round 35), nor does the user's file clear a file skipped for size:
+#    a file that is both needs a line in each. runcove's own list,
+#    cove-ci/scripts/ci/ggshield-binary-exceptions.txt, writes `<sha-256>  <path>`. The refusal names the path and sha-256, never content. A text file that a
+#    `.gitattributes` `-diff` or `binary` line merely labels binary is refused too (no NUL: ggshield would skip it).
 #    Every ggshield call gets --config-path <this directory>/empty.yaml, so a
 #    pushed repo's own .gitguardian.yaml cannot switch the scan off. Undo of round 18: the r17 tree (ggshield-hooks-src.r17) re-scans in pieces.
 # Known limits (20 Nov 2026, not fixed here):
@@ -62,9 +72,6 @@
 #    file is restored from a backup beside it.
 #  * A textconv driver is refused only when it is in the repo's own config (local, worktree or command scope).
 #    ggshield ignores the global and system config, so a driver there changes nothing it reads.
-#  * A file with a NUL byte in its first 8000 bytes (UTF-16 `.env` files, keystores, images) is a real binary:
-#    ggshield never sends it, so it is not scanned. A text file that a `.gitattributes` `-diff` or `binary` line merely
-#    labels binary IS caught: ggshield-precheck.py refuses it.
 #  * The range (one ^<sha> per advertised commit) travels as a command-line argument to the judge, ggshield and the
 #    oversize helper; past about 24,000 advertised commits macOS refuses the exec and the push is refused (fails closed).
 # Fails closed: a malformed ref line, a pushed object that is not a commit, commits that
