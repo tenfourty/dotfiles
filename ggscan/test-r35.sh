@@ -63,7 +63,7 @@ nulsha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 fx() {
     D=$W/$1; URL=$W/$1.git
     g init -q -b main --bare "$URL" && g init -q -b main "$D" && g -C "$D" config user.email t@t && g -C "$D" config user.name t \
-        && g -C "$D" config commit.gpgsign false && g -C "$D" remote add origin "$URL" || return 1
+        && g -C "$D" config commit.gpgsign false && g -C "$D" config maintenance.auto false && g -C "$D" remote add origin "$URL" || return 1   # no background maintenance: it wrote into the folder while the suite removed it
     echo base > "$D/old.txt"; commit B && g -C "$D" push -q origin main || return 1
 }
 scan() { # ROW: the scan in $D, pushing HEAD to refs/heads/feat (new on the remote); sets RC
@@ -163,6 +163,10 @@ row M3-LATE-NUL-EXCEPTION green-both "the same file with its exception line: pas
 fx m1; late "$D/late.txt" ascii; commit M1; exc "late.txt $(nulsha "$D/late.txt")"; scan M1
 row M1-LISTED-LATE-NUL-STILL-SCANNED green-both "a listed file with a late NUL then a fake secret in ASCII: ggshield still gets the file, so the scan refuses it" refused
 noexc
+for spec in "PDF 255044462d312e370a" "GIF 474946383961"; do
+    set -- $spec; fx "m5$1"; late "$D/body" utf16; python3 -c 'import sys; b=open(sys.argv[1],"rb").read(); open(sys.argv[2],"wb").write(bytes.fromhex(sys.argv[3])+b)' "$D/body" "$D/notes.txt" "$2"; rm "$D/body"; commit M5; scan "M5-$1"
+    row "M5-$1-TEXT-WITH-MEDIA-START" red-on-old "text that starts with the $1 magic bytes, its first NUL after 8000 bytes, then a fake secret in UTF-16: refused (real media have a NUL early)" refused_for "M5-$1" "notes.txt.*NUL byte after its first 8000 bytes"
+done
 # the scan's helpers read a blob in 1 MiB pieces: a NUL in the 8001st byte, in a later piece, and as the very last byte are all seen
 pre() { ( cd "$D" && env -i PATH="$GITPATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null timeout 90 python3 -I -B "$HD/ggshield-precheck.py" HEAD ) > "$W/logs/$1.out" 2>&1 </dev/null; RC=$?; }
 fx m4; python3 -c 'import sys

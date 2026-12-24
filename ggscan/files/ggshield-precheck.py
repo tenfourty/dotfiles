@@ -17,7 +17,8 @@ judge takes it). Exit 0 only when every commit of RANGE passes both checks; anyt
     SQLite files, archives). A NUL in the first 8000 bytes makes ggshield treat the file as binary and never send it. With the first NUL
     later the file is sent, each NUL turned into 0x1a, so UTF-16 text in it reaches the engine with 0x1a between its letters and a secret
     there is not found (round 35, seen on ggshield 1.57.0). Either way the scan cannot vouch for the file. Known media pass with no
-    exception, by magic bytes at the start of the blob and never by file name: PNG, JPEG, GIF, WebP, ICO, PDF, WOFF, WOFF2 (see MEDIA).
+    exception, by magic bytes at the start of the blob and never by file name: PNG, JPEG, GIF, WebP, ICO, PDF, WOFF, WOFF2 (see MEDIA), and only
+    with a NUL in the first 8000 bytes, as real media have (all 854 such files in this Mac's 64 clones, 24 Dec 2026): text that starts with `%PDF-` is no PDF.
     Anything else is refused unless a reviewed exception names its path and the sha-256 of its content: a line `<path> <sha-256>` in the
     USER-owned file ~/.config/ggshield-hooks/nul-exceptions (home from the password database for this uid, never $HOME; a regular file
     owned by the user, not a symlink, not group- or world-writable, else the push is refused; an absent file holds none). The root-owned
@@ -214,8 +215,8 @@ def nul_blobs(pairs):
                 refuse("cannot read a pushed file to look for a NUL byte")
             n = int(f[2])
             head = p.stdout.read(min(n, NUL_WINDOW))
-            h = None if is_media(head) else hashlib.sha256(head)  # the whole blob is hashed as it is read: a NUL may come last
             nul = b"\0" in head
+            h = None if nul and is_media(head) else hashlib.sha256(head)  # the whole blob is hashed as it is read: a NUL may come last
             if nul:
                 early.add(sha)
             left = n - len(head)
