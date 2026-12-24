@@ -17,7 +17,7 @@ export PATH="$HOME/.local/share/quarterdeck/bin:${PATH//$HOME\/.local\/share\/qu
 # three variables for GUI apps. Quarterdeck's launcher drops env names containing KEY, which left
 # COUNT and VALUE alone and broke every git command in office sessions (20 Nov 2026). Undo: delete this block (and `launchctl unsetenv` the three names).
 # Round 6 (security, 20 Nov 2026): the guard checks our exact triple, never "KEY_0 is set": a parent that already has its own
-# GIT_CONFIG_* list keeps it and ours is APPENDED at index COUNT (the last core.hooksPath wins). A scrubbed KEY_i (the launcher case
+# GIT_CONFIG_* list keeps it (but for a core.hooksPath of its own, round 35) and ours is APPENDED at index COUNT (the last core.hooksPath wins). A scrubbed KEY_i (the launcher case
 # above) whose VALUE_i is our folder is repaired. No subprocess. The hookchain strips only our entry before a repo's own hook runs.
 # Round 7 (20 Nov 2026, d_01M7X64ATMXTZ9Y2J3C4Z2ABBZ): the hooks folder is root-owned (changed only by the sudo install script in
 # ~/.local/share/ggshield-hooks-src); the scan itself is the git config hook hook.ggscan in ~/.gitconfig. Undo: undo-user.sh there.
@@ -38,7 +38,7 @@ if [ ! -x "$_ggr/ggshield-prepush-scan" ]; then
   fi
 fi
 _ggn=${GIT_CONFIG_COUNT:-0}
-case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+case $_ggn in '' | *[!0-9]* | ?????* | 0?*) _ggn=0 ;; esac
 _ggc="sh -c 'echo \"git: no secret scanner installed (no ggshield hooks folder), push refused\" >&2; exit 1' noscanner"
 _ggi=0 _ggf= _ggq=
 while [ "$_ggi" -lt "$_ggn" ]; do
@@ -48,8 +48,15 @@ while [ "$_ggi" -lt "$_ggn" ]; do
     if [ "$_ggk" = core.hooksPath ]; then
       _ggf=1
       [ "$_ggv" = "$_ggh" ] || eval "export GIT_CONFIG_VALUE_$_ggi=\$_ggh"
+      _ggk=
     fi
   fi
+  # Round 35 (24 Dec 2026): git takes the LAST entry for a key. Any other inherited core.hooksPath (any letter case) is made inert, and an include, whose
+  # file can set any of these keys, makes the entries of ours before it not count: they are appended again after it.
+  case $_ggk in
+    [Cc][Oo][Rr][Ee].[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]) eval "export GIT_CONFIG_KEY_$_ggi=zshenv.scrubbed" ;;
+    [Ii][Nn][Cc][Ll][Uu][Dd][Ee].* | [Ii][Nn][Cc][Ll][Uu][Dd][Ee][Ii][Ff].*) _ggf= _ggq= ;;
+  esac
   # Inherited hook.noscanner entries, and with no scanner hook.pre-push.enabled too (git reads both ends of a key in any letter case):
   # one that is exactly ours is kept while there is still no scanner (never a second one); every other one is made inert (round 34)
   case $_ggk in [Hh][Oo][Oo][Kk].noscanner.* | [Hh][Oo][Oo][Kk].pre-push.[Ee][Nn][Aa][Bb][Ll][Ee][Dd])
@@ -85,15 +92,31 @@ unset _ggr _ggu _ggh _ggx _ggq _ggn _ggi _ggf _ggk _ggv _ggs _ggc _ggw
 # Forced only while the root scan script is executable: with the user-folder fallback its own pre-push runs the scan, and with neither
 # folder hook.noscanner refuses every push. Same shape as the loop above, once per entry: a launchd-set entry is kept, a scrubbed KEY_i (at the entry's launchd index, or anywhere for the unique scan path)
 # whose VALUE_i is the scan path is repaired, else the entry is APPENDED at index COUNT.
+# Round 35 (24 Dec 2026): git takes the LAST entry for a key, so an inherited one after ours outvoted it. Every inherited hook.ggscan.* or
+# hook.pre-push.enabled entry (any letter case) that is not exactly ours is made inert first, and one of ours that sits before an include
+# (whose file can set the same keys) does not count: it is appended again after it.
 # Undo: `sh undo-user.sh --command-only` in ~/.local/share/ggshield-hooks-src, or revert the dotfiles commit and chezmoi apply.
 _ggp="/usr/local/libexec/ggshield-git-hooks/ggshield-prepush-scan"
 if [ -x "$_ggp" ]; then
+  _ggn=${GIT_CONFIG_COUNT:-0}
+  case $_ggn in '' | *[!0-9]* | ?????* | 0?*) _ggn=0 ;; esac
+  _ggi=0
+  while [ "$_ggi" -lt "$_ggn" ]; do
+    eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-}"
+    case $_ggk in [Hh][Oo][Oo][Kk].ggscan.* | [Hh][Oo][Oo][Kk].pre-push.[Ee][Nn][Aa][Bb][Ll][Ee][Dd])
+      case "$_ggk=$_ggv" in
+        "hook.ggscan.command=$_ggp" | hook.ggscan.event=pre-push | hook.ggscan.enabled=true | hook.pre-push.enabled=true) ;;
+        *) eval "export GIT_CONFIG_KEY_$_ggi=zshenv.scrubbed" ;;
+      esac ;;
+    esac
+    _ggi=$((_ggi + 1))
+  done
   _ggj=0
   for _ggw in "hook.ggscan.command $_ggp" "hook.ggscan.event pre-push" "hook.ggscan.enabled true" "hook.pre-push.enabled true"; do
     _ggwk=${_ggw%% *} _ggwv=${_ggw#* }
     _ggj=$((_ggj + 1))
     _ggn=${GIT_CONFIG_COUNT:-0}
-    case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+    case $_ggn in '' | *[!0-9]* | ?????* | 0?*) _ggn=0 ;; esac
     _ggi=0 _ggf=
     while [ "$_ggi" -lt "$_ggn" ]; do
       eval "_ggk=\${GIT_CONFIG_KEY_$_ggi-} _ggv=\${GIT_CONFIG_VALUE_$_ggi-} _ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
@@ -101,6 +124,7 @@ if [ -x "$_ggp" ]; then
         if [ -z "$_ggs" ] && { [ "$_ggwk" = hook.ggscan.command ] || [ "$_ggi" = "$_ggj" ]; }; then eval "export GIT_CONFIG_KEY_$_ggi=$_ggwk"; _ggk=$_ggwk; fi
         [ "$_ggk" = "$_ggwk" ] && _ggf=1
       fi
+      case $_ggk in [Ii][Nn][Cc][Ll][Uu][Dd][Ee].* | [Ii][Nn][Cc][Ll][Uu][Dd][Ee][Ii][Ff].*) _ggf= ;; esac
       _ggi=$((_ggi + 1))
     done
     if [ -z "$_ggf" ]; then
@@ -113,7 +137,7 @@ fi
 # key so git ignores its value. Never a forced entry: those were repaired or appended above (5 Dec 2026 incident: the launcher
 # scrubbed KEY_2..4, whose values "pre-push"/"true" were not repaired, and git failed in every office session).
 _ggn=${GIT_CONFIG_COUNT:-0}
-case $_ggn in '' | *[!0-9]* | ?????*) _ggn=0 ;; esac
+case $_ggn in '' | *[!0-9]* | ?????* | 0?*) _ggn=0 ;; esac
 _ggi=0
 while [ "$_ggi" -lt "$_ggn" ]; do
   eval "_ggs=\${GIT_CONFIG_KEY_$_ggi+set}"
