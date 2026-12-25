@@ -34,6 +34,15 @@ are links and still go only through `mbx clean`), and no process of this user
 may have a file or its working directory inside it. Any check that cannot be
 made refuses. Undo: restore guard-recursive-rm.py.bak-20261122 beside this file.
 
+Also allowed (Jeremy, 25 Dec 2026, #hq-runcove-pmo p1798187957922899): one plain
+`rm` of exactly one folder INSIDE a session's scratchpad in Claude Code's newer
+layout, /private/tmp/claude-<this uid>/s/<number>/scratchpad/<folder> at any
+depth (or the same under /tmp). Never the scratchpad itself. It must be a real
+directory with no symlinked part, and no process of this user may have a file or
+its working directory inside it. The number does not say which session it is, so
+whose folder it is stays the caller's check. Undo: restore
+guard-recursive-rm.py.bak-20261225 beside this file.
+
 Fails closed (Jeremy, 16 Dec 2026, after a security review of the dotfiles copy):
 unreadable hook input is refused; an rm is found as any word (/bin/rm, \\rm,
 "rm", behind sudo -u, nice, timeout, xargs, find -exec or any other prefix, in a
@@ -47,6 +56,7 @@ ROOT = "/tmp/qd-scratch/"
 WORKTREES = re.compile(r"^" + re.escape(os.path.expanduser("~/repos/")) + r"[A-Za-z0-9._-]+-worktrees/[^/]+/(?:[^/]+/)*(?:target|target-gate)$")
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 SCRATCH = re.compile(r"/private/tmp/claude-%d/([^/]+)/(%s)" % (os.getuid(), UUID))
+SHORT_SCRATCH = re.compile(r"/private/tmp/claude-%d/s/[0-9]+/scratchpad/.+" % os.getuid())
 CLAUDE = os.path.expanduser("~/.claude")
 FRESH_SECONDS = 30 * 60
 
@@ -102,6 +112,19 @@ def own_folder_refusal(p):
             return "under a worktree root, only a Rust build folder (cargo's CACHEDIR.TAG or .rustc_info.json) may go"
         if os.path.lexists(os.path.join(p, ".git")):
             return "it holds a .git: a worktree, not a build folder"
+    return open_inside(p)
+
+def scratch_part_refusal(p):
+    """None if p is a folder inside a scratchpad of the newer layout and not in
+    use; a reason string if refused; False if p is not in such a scratchpad."""
+    if not p.startswith("/") or ".." in p.split("/") or p != os.path.normpath(p):
+        return False
+    if p.startswith("/tmp/"):
+        p = "/private" + p
+    if not SHORT_SCRATCH.fullmatch(p):
+        return False
+    if os.path.islink(p) or not os.path.isdir(p) or os.path.realpath(p) != p:
+        return "it is not a real directory (a symlink, or a symlinked part)"
     return open_inside(p)
 
 def session_folder(p):
@@ -285,6 +308,8 @@ if len(paths) == 1 and build_folder_ok(paths[0]):
 if len(paths) == 1:
     try:
         why = own_folder_refusal(paths[0])
+        if why is False:
+            why = scratch_part_refusal(paths[0])
     except Exception as e:
         why = f"a check failed ({type(e).__name__}: {e})"
     if why is None:
